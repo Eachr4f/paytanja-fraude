@@ -20,7 +20,7 @@ Ce dossier regroupe tout ce qui fait tourner le projet sur une machine : les ser
 
 ## Fichiers qui seront ajoutés
 
-- `docker-compose.yml` (à la racine de `infra/` ou repris de la stack du cours, à décider en phase 0) ;
+- `docker-compose.yml` (créé en T04, à la racine de `infra/` : Kafka et Cassandra ; Soulaiman y ajoute Spark, Iceberg et Airflow en T05) ;
 - un exemple de fichier de variables d'environnement, sans valeur sensible ;
 - les instructions de démarrage dans ce README, à compléter quand le Compose existera (tâche T44).
 
