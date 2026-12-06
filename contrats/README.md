@@ -14,13 +14,15 @@ Ce dossier décrit **ce qui circule entre la partie temps réel et la partie bat
 
 Aucun : tous les contrats sont des fichiers Markdown à plat.
 
-## Fichiers qui seront ajoutés
+## Fichiers
 
 | Fichier | Contenu | Rédigé par | Utilisé par |
 | --- | --- | --- | --- |
 | `transaction.md` | Message du topic `transactions` (clé `carte_id`) | Achraf | Spark, ingestion Bronze, dashboard |
 | `alerte.md` | Message du topic `alertes` : identifiant de transaction, règle, score, horodatage | Achraf | Ingestion Bronze, évaluation, dashboard |
 | `gold_moyenne_carte.md` | Table Gold « moyenne par carte » | Soulaiman | Règle « montant anormal » |
+
+Statut : `transaction.md` et `alerte.md` sont figés (T02, 6 déc. 2026). `gold_moyenne_carte.md` reste à rédiger (T03, Soulaiman) : il doit inscrire « carte sans moyenne connue : aucune alerte » et le seuil `montant > 10 × moyenne_montant` (inégalité stricte).
 
 Points à trancher à la phase 0, à inscrire dans les contrats :
 
