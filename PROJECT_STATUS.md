@@ -40,7 +40,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 
 | ID | Tâche | Responsable | Statut | Priorité | Dépend de |
 | --- | --- | --- | --- | --- | --- |
-| T01 | Créer le dépôt GitHub, inviter l'autre membre, protéger `main` | Member 2 (Soulaiman) | Not Started | High | — |
+| T01 | Créer le dépôt GitHub, inviter l'autre membre, protéger `main` | Member 2 (Soulaiman) | Completed | High | — |
 | T02 | Figer le contrat des messages `transactions` et `alertes` (dont le type de `fraude_injectee`) | Member 1 (Achraf) | Completed | High | T01 |
 | T03 | Figer le contrat de la table Gold « moyenne par carte » | Member 2 (Soulaiman) | Not Started | High | T01 |
 | T04 | Vérifier l'infrastructure Kafka (3 brokers) et Cassandra (un nœud) | Member 1 (Achraf) | Not Started | High | T01 |
