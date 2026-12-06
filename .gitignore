@@ -1,0 +1,46 @@
+# ───── Secrets et configuration locale ─────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ───── Python ─────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# ───── Docker (volumes et données locales) ─────
+volumes/
+
+# ───── Spark / Iceberg / Kafka : états et données générées ─────
+checkpoints/
+warehouse/
+spark-warehouse/
+metastore_db/
+derby.log
+*.parquet
+*.crc
+
+# ───── Airflow ─────
+airflow/logs/
+airflow/*.db
+airflow/*.pid
+airflow-webserver.pid
+
+# ───── Données générées et sorties temporaires ─────
+data/
+output/
+*.log
+*.tmp
+
+# ───── Éditeurs et système ─────
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,144 @@
+# Suivi de l'avancement
+
+Mis à jour par chaque membre dans la même pull request que son travail.
+
+## Équipe
+
+| | Membre | Périmètre |
+| --- | --- | --- |
+| Member 1 | Achraf | Temps réel : Kafka, Spark Structured Streaming, règles, Cassandra |
+| Member 2 | Soulaiman | Données et batch : Iceberg, Airflow, qualité, évaluation, tableau de bord |
+
+## État global
+
+| Indicateur | Valeur |
+| --- | --- |
+| Phase en cours | Phase 0 : mise en place |
+| Date de rendu | 10 janvier 2027 |
+| Tâches terminées | 0 sur 43 |
+| Tâches bloquées | 0 |
+| Dernière mise à jour | 6 décembre 2026 |
+
+Légende des statuts : **Not Started**, **In Progress**, **Completed**, **Blocked**. Priorités : **High**, **Medium**, **Low**.
+
+## Phases de réalisation
+
+| Phase | Période | Objectif | Critère de fin |
+| --- | --- | --- | --- |
+| 0. Mise en place | 7 déc. | Dépôt, contrats figés, infrastructure vérifiée | Les deux membres démarrent l'infrastructure et un message circule |
+| 1. Pipeline minimal | 7 – 13 déc. | De bout en bout, même simplifié | Producteur → Kafka → Bronze sans doublon, redémarrage testé |
+| 2. Règles et batch | 14 – 20 déc. | Règles obligatoires, DAG complet | Alertes publiées ; premier Gold `moyenne par carte` disponible |
+| 3. Service, mesure, évaluation | 21 – 27 déc. | Cassandra, latence, précision et rappel | Chiffres de latence, précision et rappel obtenus |
+| 4. Intégration et documentation | 28 déc. – 3 janv. | Bonus, READMEs, rapport, installation reproductible | Un clone neuf fonctionne en suivant le README |
+| 5. Finalisation | 4 – 10 janv. | Corrections, répétition de la démo, rendu | Dépôt rendu avant le 10 janvier |
+
+## Tâches
+
+Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches marquées *(bonus)* ne comptent que si elles sont démontrées et mesurées.
+
+### Phase 0 : mise en place
+
+| ID | Tâche | Responsable | Statut | Priorité | Dépend de |
+| --- | --- | --- | --- | --- | --- |
+| T01 | Créer le dépôt GitHub, inviter l'autre membre, protéger `main` | Member 2 (Soulaiman) | Not Started | High | — |
+| T02 | Figer le contrat des messages `transactions` et `alertes` (dont le type de `fraude_injectee`) | Member 1 (Achraf) | Not Started | High | T01 |
+| T03 | Figer le contrat de la table Gold « moyenne par carte » | Member 2 (Soulaiman) | Not Started | High | T01 |
+| T04 | Vérifier l'infrastructure Kafka (3 brokers) et Cassandra (un nœud) | Member 1 (Achraf) | Not Started | High | T01 |
+| T05 | Vérifier l'infrastructure Spark + Iceberg et Airflow | Member 2 (Soulaiman) | Not Started | High | T01 |
+| T06 | Confirmer les choix ouverts (langage des jobs Spark, catalogue Iceberg, outil du dashboard) | Member 2 (Soulaiman) | Not Started | Medium | T05 |
+
+### Phase 1 : pipeline minimal
+
+| ID | Tâche | Responsable | Statut | Priorité | Dépend de |
+| --- | --- | --- | --- | --- | --- |
+| T10 | Créer les topics `transactions` (6 partitions, réplication 3) et `alertes` | Member 1 (Achraf) | Not Started | High | T04 |
+| T11 | Producteur fiable (`acks=all`, idempotence, au moins 20 tx/s, fraudes injectées) | Member 1 (Achraf) | Not Started | High | T02, T10 |
+| T12 | Pseudonymisation de `carte_id` dès le producteur *(bonus)* | Member 1 (Achraf) | Not Started | Medium | T02 |
+| T13 | Définir les tables Iceberg Bronze, Silver, Gold | Member 2 (Soulaiman) | Not Started | High | T03, T05 |
+| T14 | Ingestion Bronze des transactions sans doublon (checkpoint, `foreachBatch`, `MERGE` sur `tx_id`) | Member 2 (Soulaiman) | Not Started | High | T11, T13 |
+| T15 | Premier test de redémarrage de l'ingestion Bronze | Member 2 (Soulaiman) | Not Started | High | T14 |
+
+### Phase 2 : règles et batch
+
+| ID | Tâche | Responsable | Statut | Priorité | Dépend de |
+| --- | --- | --- | --- | --- | --- |
+| T20 | Lecture Spark des transactions, event time, watermark | Member 1 (Achraf) | Not Started | High | T11 |
+| T21 | Règle « montant anormal » avec jointure sur la table Gold | Member 1 (Achraf) | Not Started | High | T20, T03 |
+| T22 | Règle « rafale » | Member 1 (Achraf) | Not Started | High | T20 |
+| T23 | Publication des alertes dans le topic `alertes` | Member 1 (Achraf) | Not Started | High | T21, T22 |
+| T24 | Règle « commerçant à risque » *(bonus)* | Member 1 (Achraf) | Not Started | Medium | T20 |
+| T25 | Ingestion des alertes dans Bronze, sans doublon | Member 2 (Soulaiman) | Not Started | Medium | T13, T23 |
+| T26 | DAG Airflow quotidien Bronze → Silver, idempotent | Member 2 (Soulaiman) | Not Started | High | T14 |
+| T27 | Contrôle qualité bloquant (échec volontaire démontré) | Member 2 (Soulaiman) | Not Started | High | T26 |
+| T28 | Silver → Gold : indicateurs par jour et ville, moyenne par carte ; publier un premier Gold | Member 2 (Soulaiman) | Not Started | High | T27 |
+
+### Phase 3 : service, mesure, évaluation
+
+| ID | Tâche | Responsable | Statut | Priorité | Dépend de |
+| --- | --- | --- | --- | --- | --- |
+| T30 | Table Cassandra des 20 dernières transactions et son écriture | Member 1 (Achraf) | Not Started | High | T20 |
+| T31 | Justifier la réplication et les niveaux de cohérence (TP et production) | Member 1 (Achraf) | Not Started | Medium | T30 |
+| T32 | Test de redémarrage de bout en bout (sans perte ni doublon) | Member 1 (Achraf) | Not Started | High | T23, T30, T15 |
+| T33 | Mesure de la latence des alertes | Member 1 (Achraf) | Not Started | High | T23 |
+| T34 | Évaluation : précision et rappel de chaque règle | Member 2 (Soulaiman) | Not Started | High | T25, T28 |
+| T35 | Analyse critique de l'évaluation (10 lignes) | Member 2 (Soulaiman) | Not Started | Medium | T34 |
+| T36 | Tableau de bord temps réel des alertes *(bonus)* | Member 2 (Soulaiman) | Not Started | Medium | T23 |
+
+### Phase 4 : intégration et documentation
+
+| ID | Tâche | Responsable | Statut | Priorité | Dépend de |
+| --- | --- | --- | --- | --- | --- |
+| T40 | Règle « voyage impossible » *(bonus)* | Member 1 (Achraf) | Not Started | Medium | T30 |
+| T41 | Note de conformité à la loi 09-08 *(bonus)* | Member 1 (Achraf) | Not Started | Medium | T12 |
+| T42 | Compléter le README de la partie streaming (choix justifiés, limites) | Member 1 (Achraf) | Not Started | High | T33 |
+| T43 | Compléter le README de la partie batch (choix justifiés, limites) | Member 2 (Soulaiman) | Not Started | High | T35 |
+| T44 | Installation en une commande (Compose commun, README d'infra) | Member 2 (Soulaiman) | Not Started | High | T32 |
+| T45 | Tester l'installation sur un clone neuf, sans aide | Member 1 (Achraf) | Not Started | High | T44 |
+| T46 | Rédiger la partie streaming du rapport | Member 1 (Achraf) | Not Started | High | T42 |
+| T47 | Rédiger la partie batch et évaluation du rapport, assembler le rapport | Member 2 (Soulaiman) | Not Started | High | T43 |
+| T48 | Rassembler les déclarations d'usage d'IA | Member 2 (Soulaiman) | Not Started | Medium | — |
+
+### Phase 5 : finalisation
+
+| ID | Tâche | Responsable | Statut | Priorité | Dépend de |
+| --- | --- | --- | --- | --- | --- |
+| T50 | Écrire le scénario de démonstration (injection, alertes, redémarrage) | Member 1 (Achraf) | Not Started | High | T45 |
+| T51 | Répétition générale chronométrée, deux fois | Member 2 (Soulaiman) | Not Started | High | T50 |
+| T52 | Corrections finales et gel du code | Member 1 (Achraf) | Not Started | High | T51 |
+| T53 | Vérifier les livrables et rendre le dépôt | Member 2 (Soulaiman) | Not Started | High | T52, T47 |
+| T54 | Règle réécrite en Flink SQL avec latence comparée *(bonus, optionnel)* | Member 1 (Achraf) | Not Started | Low | T33 |
+| T55 | Score appris avec Spark MLlib *(bonus, optionnel)* | Member 2 (Soulaiman) | Not Started | Low | T28 |
+
+### Répartition
+
+| | Member 1 (Achraf) | Member 2 (Soulaiman) |
+| --- | --- | --- |
+| Tâches | 22 | 21 |
+| Cœur du projet (grille) | Ingestion, 2 règles, Cassandra : 8 points | Iceberg, DAG, évaluation : 6 points |
+| Bonus | Pseudonymisation, commerçant à risque, voyage impossible, Flink (optionnel) | Tableau de bord, MLlib (optionnel) |
+| Documentation | Sa partie + note loi 09-08 + test d'installation | Sa partie + Compose commun + assemblage du rapport |
+
+La partie de Soulaiman compte moins de points de grille que celle d'Achraf, mais il porte l'infrastructure commune, l'assemblage du rapport et du README. Si l'équilibre n'est pas juste en pratique, rééquilibrer ensemble en phase 2.
+
+## Jalons
+
+| Date | Jalon |
+| --- | --- |
+| 7 déc. | Phase 0 terminée |
+| 13 déc. | Pipeline minimal avec redémarrage testé |
+| 20 déc. | Premier Gold disponible, règles obligatoires, DAG complet |
+| 27 déc. | Latence, précision et rappel mesurés |
+| 3 janv. | Installation reproductible, README et rapport rédigés |
+| 10 janv. | Rendu |
+
+## Difficultés et remarques
+
+| Date | Auteur | Tâche | Description | Résolution |
+| --- | --- | --- | --- | --- |
+| | | | | |
+
+## Décisions prises
+
+| Date | Décision | Décidée par |
+| --- | --- | --- |
+| | | |

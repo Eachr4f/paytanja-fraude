@@ -1,0 +1,41 @@
+# infra/ : environnement commun
+
+## Rôle dans le projet
+
+Ce dossier regroupe tout ce qui fait tourner le projet sur une machine : les services (Kafka, Cassandra, Spark, Airflow), leur configuration et les scripts d'orchestration. L'énoncé exige une installation reproductible « en une commande ».
+
+## Responsabilités
+
+- Fournir un environnement identique aux deux membres.
+- Respecter la contrainte d'une **machine de 8 Go** : cluster Kafka de 3 brokers (profil `kafka`), un seul nœud Cassandra.
+- Documenter comment démarrer, arrêter et réinitialiser l'environnement.
+- Ne contenir **aucun secret** : seuls des exemples de variables sont versionnés.
+
+## Sous-dossiers prévus
+
+| Dossier | Contenu prévu |
+| --- | --- |
+| `conf/` | Configuration partagée (par exemple celle de Spark et du catalogue Iceberg) |
+| `scripts/` | Scripts d'orchestration : démarrage, initialisation, démonstration, test de redémarrage |
+
+## Fichiers qui seront ajoutés
+
+- `docker-compose.yml` (à la racine de `infra/` ou repris de la stack du cours, à décider en phase 0) ;
+- un exemple de fichier de variables d'environnement, sans valeur sensible ;
+- les instructions de démarrage dans ce README, à compléter quand le Compose existera (tâche T44).
+
+## Conventions
+
+- Un seul Compose commun, aligné sur la stack du cours (Spark 4.1, Iceberg 1.12).
+- Les noms de services restent stables : les autres dossiers s'y réfèrent.
+- Toute modification d'`infra/` se fait par une petite pull request relue par l'autre membre.
+- Les limites de mémoire sont réglées pour tenir sur 8 Go ; indiquer ici les services à ne **pas** lancer en même temps.
+
+## Interactions
+
+| Avec | Nature |
+| --- | --- |
+| `streaming/` | Fournit Kafka, Cassandra, Spark |
+| `batch/` | Fournit Spark, Iceberg, Airflow |
+| `dashboard/` | Fournit l'accès à Kafka et Cassandra |
+| `docs/` | Le README d'infra alimente la section « installation » du rapport |
