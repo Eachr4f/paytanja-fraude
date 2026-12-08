@@ -28,8 +28,9 @@ Ce dossier regroupe tout ce qui fait tourner le projet sur une machine : les ser
 | `conf/spark/spark-defaults.conf` | Configuration Spark commune : catalogue Iceberg `lakehouse`, 6 partitions de shuffle | T05 |
 | `conf/spark/log4j2.properties` | Journaux Spark réduits aux avertissements | T05 |
 | `scripts/verifier_spark.py` | Vérification de l'infrastructure (Iceberg, Kafka) | T05 |
+| `.env.example` | Variables d'environnement sans valeur sensible (secret de pseudonymisation) | T12 |
 
-Restent à ajouter : un exemple de fichier de variables d'environnement sans valeur sensible (secret de pseudonymisation, T12) et l'installation en une commande (T44).
+Reste à ajouter : l'installation en une commande (T44).
 
 ## Conventions
 
