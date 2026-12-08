@@ -51,7 +51,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 
 | ID | Tâche | Responsable | Statut | Priorité | Dépend de |
 | --- | --- | --- | --- | --- | --- |
-| T10 | Créer les topics `transactions` (6 partitions, réplication 3) et `alertes` | Member 1 (Achraf) | Not Started | High | T04 |
+| T10 | Créer les topics `transactions` (6 partitions, réplication 3) et `alertes` | Member 1 (Achraf) | Completed | High | T04 |
 | T11 | Producteur fiable (`acks=all`, idempotence, au moins 20 tx/s, fraudes injectées) | Member 1 (Achraf) | Not Started | High | T02, T10 |
 | T12 | Pseudonymisation de `carte_id` dès le producteur *(bonus)* | Member 1 (Achraf) | Not Started | Medium | T02 |
 | T13 | Définir les tables Iceberg Bronze, Silver, Gold | Member 2 (Soulaiman) | Not Started | High | T03, T05 |
