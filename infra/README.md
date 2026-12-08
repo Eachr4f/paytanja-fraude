@@ -20,7 +20,7 @@ Ce dossier regroupe tout ce qui fait tourner le projet sur une machine : les ser
 
 ## Fichiers qui seront ajoutés
 
-- `docker-compose.yml` (créé en T04, à la racine de `infra/` : Kafka et Cassandra ; Soulaiman y ajoute Spark, Iceberg et Airflow en T05) ;
+- `docker-compose.yml` (à la racine de `infra/` ou repris de la stack du cours, à décider en phase 0) ;
 - un exemple de fichier de variables d'environnement, sans valeur sensible ;
 - les instructions de démarrage dans ce README, à compléter quand le Compose existera (tâche T44).
 
@@ -39,21 +39,3 @@ Ce dossier regroupe tout ce qui fait tourner le projet sur une machine : les ser
 | `batch/` | Fournit Spark, Iceberg, Airflow |
 | `dashboard/` | Fournit l'accès à Kafka et Cassandra |
 | `docs/` | Le README d'infra alimente la section « installation » du rapport |
-
-## Démarrage (T04 : Kafka et Cassandra)
-
-```bash
-cd infra
-docker compose --profile kafka up -d      # 3 brokers Kafka + Cassandra
-docker compose up -d cassandra-1          # Cassandra seule
-docker compose ps                         # tous les services doivent être « healthy »
-docker compose --profile kafka down       # arrêt (les données restent)
-docker compose --profile kafka down -v    # arrêt et remise à zéro des volumes
-```
-
-| Service | Accès depuis les conteneurs | Accès depuis la machine |
-| --- | --- | --- |
-| broker1, broker2, broker3 | `broker1:9092`, `broker2:9092`, `broker3:9092` | `localhost:29092`, `29093`, `29094` |
-| cassandra-1 | `cassandra-1:9042` | `localhost:9042` |
-
-Datacenter Cassandra : `dc_tanger` (facteur de réplication 1, un seul nœud). Les tags d'images se changent avec `KAFKA_IMAGE` et `CASSANDRA_IMAGE`.
