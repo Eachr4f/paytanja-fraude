@@ -57,3 +57,14 @@ docker compose --profile kafka down -v    # arrêt et remise à zéro des volume
 | cassandra-1 | `cassandra-1:9042` | `localhost:9042` |
 
 Datacenter Cassandra : `dc_tanger` (facteur de réplication 1, un seul nœud). Les tags d'images se changent avec `KAFKA_IMAGE` et `CASSANDRA_IMAGE`.
+
+## Variables d'environnement
+
+Le secret de pseudonymisation de `carte_id` n'est jamais versionné.
+
+```bash
+cp infra/.env.example infra/.env
+sed -i "s/^PAYTANJA_SECRET=.*/PAYTANJA_SECRET=$(openssl rand -hex 32)/" infra/.env
+```
+
+Garder le **même** secret tant que des données existent : un secret différent donne d'autres pseudonymes (même carte, autre identifiant). Après un changement de secret, repartir de zéro (`docker compose --profile kafka down -v`, nettoyage des checkpoints).
