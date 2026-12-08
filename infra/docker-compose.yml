@@ -1,0 +1,101 @@
+# Compose commun PayTanja. Services actuels : Kafka (3 brokers) et Cassandra (1 nœud).
+# Soulaiman y ajoute Spark, Iceberg et Airflow (T05).
+#   Kafka + Cassandra : docker compose --profile kafka up -d
+#   Cassandra seule   : docker compose up -d cassandra-1
+name: paytanja
+
+x-kafka-commun: &kafka-commun
+  image: ${KAFKA_IMAGE:-apache/kafka:3.9.0}          # tag à confirmer (docker pull)
+  profiles: ["kafka"]
+  restart: unless-stopped
+  networks: [paytanja]
+
+x-kafka-env: &kafka-env
+  CLUSTER_ID: ${KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker1:9093,2@broker2:9093,3@broker3:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"                # à ajuster après docker stats (cible : 8 Go)
+
+services:
+  broker1:
+    <<: *kafka-commun
+    container_name: broker1
+    hostname: broker1
+    ports: ["29092:29092"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://broker1:9092,EXTERNAL://localhost:29092
+    volumes: ["kafka1-data:/var/lib/kafka/data"]
+    healthcheck: &kafka-health
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  broker2:
+    <<: *kafka-commun
+    container_name: broker2
+    hostname: broker2
+    ports: ["29093:29093"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29093,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://broker2:9092,EXTERNAL://localhost:29093
+    volumes: ["kafka2-data:/var/lib/kafka/data"]
+    healthcheck: *kafka-health
+
+  broker3:
+    <<: *kafka-commun
+    container_name: broker3
+    hostname: broker3
+    ports: ["29094:29094"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://broker3:9092,EXTERNAL://localhost:29094
+    volumes: ["kafka3-data:/var/lib/kafka/data"]
+    healthcheck: *kafka-health
+
+  cassandra-1:
+    image: ${CASSANDRA_IMAGE:-cassandra:5.0}         # tag à confirmer (docker pull)
+    container_name: cassandra-1
+    hostname: cassandra-1
+    restart: unless-stopped
+    networks: [paytanja]
+    ports: ["9042:9042"]
+    environment:
+      CASSANDRA_CLUSTER_NAME: paytanja
+      CASSANDRA_DC: dc_tanger                        # doit correspondre au keyspace {'dc_tanger': 1}
+      CASSANDRA_RACK: rack1
+      CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+      MAX_HEAP_SIZE: 1G                              # à ajuster après docker stats
+      HEAP_NEWSIZE: 256M
+    volumes: ["cassandra1-data:/var/lib/cassandra"]
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT release_version FROM system.local' >/dev/null 2>&1"]
+      interval: 20s
+      timeout: 15s
+      retries: 12
+      start_period: 60s
+
+networks:
+  paytanja:
+    name: paytanja
+
+volumes:
+  kafka1-data:
+  kafka2-data:
+  kafka3-data:
+  cassandra1-data:
