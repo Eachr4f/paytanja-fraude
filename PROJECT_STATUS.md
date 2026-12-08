@@ -15,9 +15,9 @@ Mis à jour par chaque membre dans la même pull request que son travail.
 | --- | --- |
 | Phase en cours | Phase 0 : mise en place |
 | Date de rendu | 10 janvier 2027 |
-| Tâches terminées | 1 sur 43 |
+| Tâches terminées | 4 sur 43 |
 | Tâches bloquées | 0 |
-| Dernière mise à jour | 6 décembre 2026 |
+| Dernière mise à jour | 8 décembre 2026 |
 
 Légende des statuts : **Not Started**, **In Progress**, **Completed**, **Blocked**. Priorités : **High**, **Medium**, **Low**.
 
@@ -42,7 +42,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 | --- | --- | --- | --- | --- | --- |
 | T01 | Créer le dépôt GitHub, inviter l'autre membre, protéger `main` | Member 2 (Soulaiman) | Completed | High | — |
 | T02 | Figer le contrat des messages `transactions` et `alertes` (dont le type de `fraude_injectee`) | Member 1 (Achraf) | Completed | High | T01 |
-| T03 | Figer le contrat de la table Gold « moyenne par carte » | Member 2 (Soulaiman) | Not Started | High | T01 |
+| T03 | Figer le contrat de la table Gold « moyenne par carte » | Member 2 (Soulaiman) | Completed | High | T01 |
 | T04 | Vérifier l'infrastructure Kafka (3 brokers) et Cassandra (un nœud) | Member 1 (Achraf) | Completed | High | T01 |
 | T05 | Vérifier l'infrastructure Spark + Iceberg et Airflow | Member 2 (Soulaiman) | Not Started | High | T01 |
 | T06 | Confirmer les choix ouverts (langage des jobs Spark, catalogue Iceberg, outil du dashboard) | Member 2 (Soulaiman) | Not Started | Medium | T05 |
@@ -141,4 +141,5 @@ La partie de Soulaiman compte moins de points de grille que celle d'Achraf, mais
 
 | Date | Décision | Décidée par |
 | --- | --- | --- |
-| 6 déc. 2026 | `fraude_injectee` est une chaîne (`aucune`, `montant_anormal`, `rafale`, `commercant_risque`, `voyage_impossible`) ; horodatage ISO 8601 UTC avec ms et `Z` ; `carte_id` pseudonymisé (HMAC, 16 hex) ; `tx_id` = `T-` + 12 hex ; 6 villes : Tanger, Casablanca, Rabat, Marrakech, Agadir, Fes ; `alertes` avec `min.insync.replicas=2` | Achraf, à valider par Soulaiman (PR T02) |
+| 6 déc. 2026 | `fraude_injectee` est une chaîne (`aucune`, `montant_anormal`, `rafale`, `commercant_risque`, `voyage_impossible`) ; horodatage ISO 8601 UTC avec ms et `Z` ; `carte_id` pseudonymisé (HMAC, 16 hex) ; `tx_id` = `T-` + 12 hex ; 6 villes : Tanger, Casablanca, Rabat, Marrakech, Agadir, Fes ; `alertes` avec `min.insync.replicas=2` | Achraf, validée par Soulaiman le 8 déc. 2026 (PR T02) |
+| 8 déc. 2026 | Contrat Gold `moyenne_carte` : une ligne par carte (`carte_id`, `moyenne_montant`, `nb_transactions`, `date_calcul`), table remplacée en entier chaque nuit, relue à chaque micro-batch ; carte sans moyenne = aucune alerte ; seuil strict `montant > 10 × moyenne_montant` ; faux Gold en CSV | Soulaiman, à valider par Achraf (T03) |
