@@ -90,6 +90,19 @@ services:
       retries: 12
       start_period: 60s
 
+  producteur:
+    build:
+      context: ../streaming
+      dockerfile: producteur/Dockerfile
+    container_name: producteur
+    profiles: ["producteur"]
+    restart: "no"
+    networks: [paytanja]
+    environment:
+      PAYTANJA_SECRET: ${PAYTANJA_SECRET:-}            # vérifié par le producteur au démarrage
+      KAFKA_BOOTSTRAP: broker1:9092,broker2:9092,broker3:9092
+      TX_PAR_SECONDE: ${TX_PAR_SECONDE:-25}
+
 networks:
   paytanja:
     name: paytanja
