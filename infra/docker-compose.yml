@@ -1,7 +1,10 @@
-# Compose commun PayTanja. Services actuels : Kafka (3 brokers) et Cassandra (1 nœud).
-# Soulaiman y ajoute Spark, Iceberg et Airflow (T05).
-#   Kafka + Cassandra : docker compose --profile kafka up -d
-#   Cassandra seule   : docker compose up -d cassandra-1
+# Compose commun PayTanja : Kafka (3 brokers), Cassandra (1 nœud), Spark + Iceberg, Airflow.
+#   Kafka + Cassandra          : docker compose --profile kafka up -d
+#   Cassandra seule            : docker compose up -d cassandra-1
+#   + Spark (Iceberg, Kafka)   : docker compose --profile kafka --profile spark up -d
+#   Airflow (batch de nuit)    : docker compose --profile airflow up -d
+# Machine de 8 Go : ne pas faire tourner Airflow en même temps que les traitements en continu
+# lourds (voir infra/README.md).
 name: paytanja
 
 x-kafka-commun: &kafka-commun
@@ -90,6 +93,56 @@ services:
       retries: 12
       start_period: 60s
 
+  # Spark 4.1 + Iceberg 1.12 + connecteur Kafka. Conteneur d'exécution : il reste allumé et
+  # on y lance les jobs avec « docker compose exec spark spark-submit ... » (mode local).
+  spark:
+    build: ./spark
+    image: paytanja/spark:4.1.4-iceberg1.12
+    container_name: spark
+    hostname: spark
+    profiles: ["spark"]
+    restart: unless-stopped
+    networks: [paytanja]
+    user: "185:0"                                    # même utilisateur que airflow : entrepôt partagé
+    command: ["sleep", "infinity"]
+    ports: ["127.0.0.1:4040:4040"]                   # interface web du job Spark en cours
+    environment:
+      KAFKA_BOOTSTRAP: broker1:9092,broker2:9092,broker3:9092
+    volumes:
+      - ..:/opt/paytanja                             # code du dépôt (streaming/, batch/, infra/conf)
+      - lakehouse-data:/opt/paytanja-data            # entrepôt Iceberg + checkpoints
+
+  # Airflow 3.4 en mode standalone (une base SQLite, un seul conteneur) : suffisant pour un
+  # DAG quotidien et léger en mémoire. Les tâches lancent spark-submit dans ce conteneur.
+  airflow:
+    build: ./airflow
+    image: paytanja/airflow:3.4.0-spark4.1.4
+    container_name: airflow
+    hostname: airflow
+    profiles: ["airflow"]
+    restart: unless-stopped
+    networks: [paytanja]
+    user: "185:0"                                    # même utilisateur que spark : entrepôt partagé
+    command: ["standalone"]
+    ports: ["127.0.0.1:8080:8080"]                   # interface web : http://localhost:8080
+    environment:
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/paytanja/batch/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: UTC
+      # Développement local uniquement : pas d'écran de connexion (port lié à 127.0.0.1)
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+      KAFKA_BOOTSTRAP: broker1:9092,broker2:9092,broker3:9092
+    volumes:
+      - ..:/opt/paytanja
+      - lakehouse-data:/opt/paytanja-data
+      - airflow-home:/opt/airflow                    # base SQLite et journaux d'Airflow
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/api/v2/monitor/health >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+
 networks:
   paytanja:
     name: paytanja
@@ -99,3 +152,5 @@ volumes:
   kafka2-data:
   kafka3-data:
   cassandra1-data:
+  lakehouse-data:                                    # entrepôt Iceberg + checkpoints Spark
+  airflow-home:
