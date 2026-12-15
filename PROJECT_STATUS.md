@@ -15,7 +15,7 @@ Mis à jour par chaque membre dans la même pull request que son travail.
 | --- | --- |
 | Phase en cours | Phase 0 : mise en place |
 | Date de rendu | 10 janvier 2027 |
-| Tâches terminées | 10 sur 43 |
+| Tâches terminées | 11 sur 43 |
 | Tâches bloquées | 0 |
 | Dernière mise à jour | 15 décembre 2026 |
 
@@ -64,7 +64,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 | --- | --- | --- | --- | --- | --- |
 | T20 | Lecture Spark des transactions, event time, watermark | Member 1 (Achraf) | Completed | High | T11 |
 | T21 | Règle « montant anormal » avec jointure sur la table Gold | Member 1 (Achraf) | Completed | High | T20, T03 |
-| T22 | Règle « rafale » | Member 1 (Achraf) | Not Started | High | T20 |
+| T22 | Règle « rafale » | Member 1 (Achraf) | Completed | High | T20 |
 | T23 | Publication des alertes dans le topic `alertes` | Member 1 (Achraf) | Not Started | High | T21, T22 |
 | T24 | Règle « commerçant à risque » *(bonus)* | Member 1 (Achraf) | Not Started | Medium | T20 |
 | T25 | Ingestion des alertes dans Bronze, sans doublon | Member 2 (Soulaiman) | Not Started | Medium | T13, T23 |
