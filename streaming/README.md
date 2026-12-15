@@ -33,7 +33,7 @@ Points à justifier dans ce README : partitions, clé, watermark, réplication e
 
 ## Fichiers
 
-Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `reference/villes.csv`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
+Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `reference/villes.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
 
 ## Conventions
 
@@ -71,3 +71,25 @@ cd infra
 docker compose --profile kafka --profile spark --profile producteur up -d
 docker compose exec spark spark-submit /opt/paytanja/streaming/spark/lecture.py
 ```
+
+### Règle « montant anormal »
+
+Alerte si `montant > 10 × moyenne_montant` (strict), par jointure du flux avec `lakehouse.gold.moyenne_carte` (contrat `gold_moyenne_carte.md`).
+
+- **Mise à jour quotidienne du Gold :** la table est relue dans `foreachBatch`, à chaque micro-batch. Lue hors de cette fonction, elle ne le serait qu'au démarrage. Aucun redémarrage n'est donc nécessaire après le batch.
+- **Carte sans moyenne, table vide ou absente :** aucune alerte. Les cartes nouvelles sont des faux négatifs.
+- **Watermark :** la règle est sans état, il ne change pas son résultat. Il est appliqué en amont pour la règle rafale.
+
+### Faux Gold (avant le premier vrai Gold)
+
+Il reprend la moyenne de base de chaque carte du générateur. Il dépend du secret et n'est pas versionné.
+
+```bash
+set -a; source infra/.env; set +a
+python3 streaming/reference/generer_gold_factice.py
+cd infra
+docker compose exec -e GOLD_CSV=/opt/paytanja/streaming/reference/gold_moyenne_carte_factice.csv \
+  spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py
+```
+
+Sans `GOLD_CSV`, le job lit la vraie table Gold.
