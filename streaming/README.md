@@ -33,7 +33,7 @@ Points à justifier dans ce README : partitions, clé, watermark, réplication e
 
 ## Fichiers
 
-Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `reference/villes.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
+Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `reference/villes.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
 
 ## Conventions
 
@@ -93,3 +93,18 @@ docker compose exec -e GOLD_CSV=/opt/paytanja/streaming/reference/gold_moyenne_c
 ```
 
 Sans `GOLD_CSV`, le job lit la vraie table Gold.
+
+### Règle « rafale »
+
+Alerte si une carte fait plus de 5 transactions en 1 minute : fenêtre de 1 minute, pas de 10 s, sur `event_time`.
+
+- **Mode de sortie `update`.** En `append`, Spark n'émet une fenêtre qu'après sa fermeture plus le watermark, soit 1 à 2 minutes : hors objectif de 5 s. En `update`, l'alerte part dès que le compteur dépasse 5.
+- **Fenêtres glissantes.** Avec des fenêtres fixes d'1 minute, une rafale à cheval sur deux fenêtres (3 transactions à 14:03:50, 3 à 14:04:10) passerait inaperçue. Le pas de 10 s la détecte, mais une même transaction figure alors dans plusieurs fenêtres : les alertes sont dédupliquées sur `(tx_id, regle)` dans chaque micro-batch. Entre deux micro-batches (et après un redémarrage), la déduplication est faite par les consommateurs.
+- **Watermark.** Il libère l'état des fenêtres anciennes et rejette les transactions plus en retard que 1 minute.
+
+Limites connues :
+- Spark n'émet qu'une ligne par fenêtre et par micro-batch : si la 6e et la 7e transaction arrivent dans le même lot, seule la 7e est alertée.
+- Une fois le seuil franchi, **toute** transaction de la carte qui arrive dans la même fenêtre est alertée, y compris une transaction honnête de cette carte, que le générateur étiquette `aucune`. Au niveau de la transaction, la précision de la règle est donc abaissée par construction, et le rappel n'est pas de 100 % (les premières transactions d'une rafale ne sont pas alertées). L'évaluation se fait par incident : une rafale est détectée si l'une de ses transactions déclenche une alerte.
+- Une rafale de 5 transactions ou moins n'est pas détectée.
+- Une fenêtre est semi-ouverte : 6 transactions réparties sur exactement 60 s ne sont dans aucune fenêtre commune.
+- `transformWithState` (alerte transaction par transaction) n'est pas utilisé : facultatif, non nécessaire à la règle de base.
