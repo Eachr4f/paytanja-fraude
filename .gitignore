@@ -44,3 +44,6 @@ output/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Faux Gold : dépend du secret de chaque machine (T21)
+streaming/reference/gold_moyenne_carte_factice.csv
