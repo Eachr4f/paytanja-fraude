@@ -31,9 +31,9 @@ Points à justifier dans ce README : partitions, clé, watermark, réplication e
 | `reference/` | Villes avec coordonnées, liste des commerçants surveillés ; jeu de remplacement de Gold pour travailler sans attendre Soulaiman |
 | `tests/` | Cas limites des règles |
 
-## Fichiers qui seront ajoutés
+## Fichiers
 
-Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
+Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `reference/villes.csv`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
 
 ## Conventions
 
@@ -53,3 +53,21 @@ Un fichier par responsabilité (producteur, lecture, une règle par fichier, pub
 | `infra/` | Utilise Kafka, Cassandra et Spark |
 
 Tant que Gold n'existe pas, utiliser un jeu de remplacement dans `reference/`, au format défini par le contrat.
+
+## Choix justifiés
+
+### Event time et watermark
+
+Les règles raisonnent sur l'heure de la transaction (`event_time`, tirée de `timestamp`) et non sur l'heure d'arrivée dans Spark : une transaction peut arriver en retard (réseau, redémarrage).
+
+Le watermark est d'**1 minute**. À 30 s, Spark libérerait l'état plus tôt mais rejetterait plus de transactions tardives. À 5 min, il tolérerait plus de retard mais garderait plus d'état en mémoire. Les données étant générées localement, les retards attendus sont faibles : 1 minute est un compromis raisonnable.
+
+Le watermark n'agit que sur les traitements à état (fenêtre de la règle rafale) : la lecture seule ne rejette aucune ligne.
+
+### Vérifier la lecture
+
+```bash
+cd infra
+docker compose --profile kafka --profile spark --profile producteur up -d
+docker compose exec spark spark-submit /opt/paytanja/streaming/spark/lecture.py
+```

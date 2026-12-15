@@ -15,9 +15,9 @@ Mis à jour par chaque membre dans la même pull request que son travail.
 | --- | --- |
 | Phase en cours | Phase 0 : mise en place |
 | Date de rendu | 10 janvier 2027 |
-| Tâches terminées | 8 sur 43 |
+| Tâches terminées | 9 sur 43 |
 | Tâches bloquées | 0 |
-| Dernière mise à jour | 8 décembre 2026 |
+| Dernière mise à jour | 15 décembre 2026 |
 
 Légende des statuts : **Not Started**, **In Progress**, **Completed**, **Blocked**. Priorités : **High**, **Medium**, **Low**.
 
@@ -62,7 +62,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 
 | ID | Tâche | Responsable | Statut | Priorité | Dépend de |
 | --- | --- | --- | --- | --- | --- |
-| T20 | Lecture Spark des transactions, event time, watermark | Member 1 (Achraf) | Not Started | High | T11 |
+| T20 | Lecture Spark des transactions, event time, watermark | Member 1 (Achraf) | Completed | High | T11 |
 | T21 | Règle « montant anormal » avec jointure sur la table Gold | Member 1 (Achraf) | Not Started | High | T20, T03 |
 | T22 | Règle « rafale » | Member 1 (Achraf) | Not Started | High | T20 |
 | T23 | Publication des alertes dans le topic `alertes` | Member 1 (Achraf) | Not Started | High | T21, T22 |
