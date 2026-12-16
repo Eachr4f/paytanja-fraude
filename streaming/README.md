@@ -84,10 +84,10 @@ Alerte si `montant > 10 × moyenne_montant` (strict), par jointure du flux avec 
 
 Il reprend la moyenne de base de chaque carte du générateur. Il dépend du secret et n'est pas versionné.
 
+Depuis `infra/`. La première commande fonctionne telle quelle dans PowerShell et dans bash ; dans Git Bash (Windows), la précéder de `MSYS_NO_PATHCONV=1`. Docker Compose lit le secret dans `infra/.env`, Python n'est pas nécessaire sur la machine.
+
 ```bash
-set -a; source infra/.env; set +a
-python3 streaming/reference/generer_gold_factice.py
-cd infra
+docker compose --profile producteur run --rm -v "${PWD}/../streaming:/work" producteur python /work/reference/generer_gold_factice.py
 docker compose exec -e GOLD_CSV=/opt/paytanja/streaming/reference/gold_moyenne_carte_factice.csv \
   spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py
 ```

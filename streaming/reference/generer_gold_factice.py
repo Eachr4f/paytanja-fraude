@@ -2,9 +2,8 @@
 
 Mêmes colonnes que contrats/gold_moyenne_carte.md. Les pseudonymes dépendent de
 PAYTANJA_SECRET : le fichier est propre à chaque machine et n'est pas versionné.
-Depuis la racine du dépôt :
-  set -a; source infra/.env; set +a
-  python3 streaming/reference/generer_gold_factice.py
+Depuis infra/ (le secret est lu dans infra/.env) :
+  docker compose --profile producteur run --rm -v "${PWD}/../streaming:/work" producteur python /work/reference/generer_gold_factice.py
 """
 import csv
 import sys

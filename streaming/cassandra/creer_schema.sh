@@ -7,10 +7,11 @@ set -euo pipefail
 CONTENEUR="${CONTENEUR:-cassandra-1}"
 SCHEMA="$(cd "$(dirname "$0")" && pwd)/schema.cql"
 
-docker exec -i "$CONTENEUR" cqlsh < "$SCHEMA"
+# 60 s au lieu de 10 : sur un disque lent, créer la table peut dépasser le délai par défaut.
+docker exec -i "$CONTENEUR" cqlsh --request-timeout=60 < "$SCHEMA"
 
 # Contrôle : réplication dc_tanger = 1 et ordre de clustering ts DESC, tx_id ASC.
-cql() { docker exec "$CONTENEUR" cqlsh -e "$1"; }
+cql() { docker exec "$CONTENEUR" cqlsh --request-timeout=60 -e "$1"; }
 cql "DESCRIBE KEYSPACE paytanja" | grep -q "'dc_tanger': '1'" \
   || { echo "ERREUR : le keyspace paytanja n'a pas la réplication dc_tanger = 1" >&2; exit 1; }
 cql "DESCRIBE TABLE paytanja.transactions_par_carte" | tr -d '\n ' | grep -q "CLUSTERINGORDERBY(tsDESC,tx_idASC)" \

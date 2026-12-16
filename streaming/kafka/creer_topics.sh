@@ -10,7 +10,8 @@ PARTITIONS=6
 REPLICATION=3
 MIN_ISR=2
 
-kt() { docker exec "$BROKER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$BOOTSTRAP" "$@"; }
+# MSYS_NO_PATHCONV : sans lui, Git Bash (Windows) transforme /opt/... en chemin Windows.
+kt() { MSYS_NO_PATHCONV=1 docker exec "$BROKER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$BOOTSTRAP" "$@"; }
 
 for topic in transactions alertes; do
   kt --create --if-not-exists --topic "$topic" \
