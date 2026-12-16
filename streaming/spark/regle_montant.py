@@ -1,4 +1,6 @@
 """Règle « montant anormal » (T21, cahier A3) : montant > 10 x la moyenne de la carte.
+Ce job publie aussi la règle « commerçant à risque » (T24, regle_commercant.py), dans le même
+foreachBatch et le même checkpoint.
 
   docker compose exec spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py
 Variables d'environnement : celles de lecture.py, plus
@@ -14,6 +16,7 @@ from pyspark.sql import functions as F
 
 from lecture import lire_transactions
 from publication import publier_alertes
+from regle_commercant import alertes_commercant, lire_surveilles
 
 TABLE_GOLD = "lakehouse.gold.moyenne_carte"   # contrats/gold_moyenne_carte.md
 SCHEMA_GOLD = "carte_id string, moyenne_montant double, nb_transactions bigint, date_calcul date"
@@ -47,8 +50,11 @@ def alertes_montant(transactions: DataFrame, gold) -> DataFrame:
 
 
 def traiter(lot: DataFrame, lot_id: int):
-    """Un micro-batch : le Gold est relu ici pour voir la mise à jour quotidienne."""
-    publier_alertes(alertes_montant(lot, lire_gold(lot.sparkSession)))
+    """Un micro-batch : le Gold et la liste des commerçants surveillés sont relus ici
+    (mise à jour quotidienne du Gold, modification de la liste sans redémarrage)."""
+    spark = lot.sparkSession
+    publier_alertes(alertes_montant(lot, lire_gold(spark))
+                    .unionByName(alertes_commercant(lot, lire_surveilles(spark))))
 
 
 def main():

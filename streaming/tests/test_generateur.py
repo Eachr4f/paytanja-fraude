@@ -9,10 +9,11 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "producteur"))
-from generateur import Generateur, charger_villes  # noqa: E402
+from generateur import Generateur, charger_commercants, charger_villes  # noqa: E402
 
 SECRET = b"secret-de-test"
 VILLES_CSV = str(RACINE / "reference" / "villes.csv")
+COMMERCANTS_CSV = str(RACINE / "reference" / "commercants_surveilles.csv")
 CHAMPS = ["tx_id", "carte_id", "montant", "ville", "commercant_id", "timestamp", "fraude_injectee"]
 FRAUDES = {"aucune", "montant_anormal", "rafale"}
 
@@ -122,6 +123,47 @@ class TestGenerateur(unittest.TestCase):
         for tx in (19, 34):
             with self.assertRaises(ValueError):
                 Generateur(villes, SECRET, tx_par_seconde=tx)
+
+
+class TestCommercantRisque(unittest.TestCase):
+    """T24 : fraudes injectées chez les commerçants surveillés."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.surveilles = charger_commercants(COMMERCANTS_CSV)
+        _, cls.txs = simuler(300, commercants_surveilles=cls.surveilles)
+
+    def test_liste_du_depot(self):
+        self.assertGreaterEqual(len(self.surveilles), 2)
+        self.assertIn("M-077", self.surveilles)
+        self.assertNotIn("M-001", self.surveilles)      # exemple de commerçant non surveillé
+
+    def test_fraudes_toujours_chez_un_commercant_surveille(self):
+        fraudes = [t for t in self.txs if t["fraude_injectee"] == "commercant_risque"]
+        self.assertGreater(len(fraudes), 3)
+        self.assertTrue(all(t["commercant_id"] in self.surveilles for t in fraudes))
+
+    def test_transactions_honnetes_aussi_chez_les_surveilles(self):
+        # nécessaire pour que la précision mesurée soit réaliste (cahier A9.2)
+        honnetes = [t for t in self.txs if t["fraude_injectee"] == "aucune" and t["commercant_id"] in self.surveilles]
+        self.assertGreater(len(honnetes), 0)
+
+    def test_montants_des_fraudes_non_anormaux(self):
+        moyenne = {c.pseudo: c.moyenne for c in simuler(1)[0].cartes}
+        for t in self.txs:
+            if t["fraude_injectee"] == "commercant_risque":
+                self.assertLess(t["montant"], 4 * moyenne[t["carte_id"]])
+
+    def test_sans_liste_aucune_fraude_commercant(self):
+        _, txs = simuler(300)
+        self.assertNotIn("commercant_risque", {t["fraude_injectee"] for t in txs})
+
+    def test_chargement_refuse_un_commercant_inconnu(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+            f.write("commercant_id\nM-777\n")
+        with self.assertRaises(ValueError):
+            charger_commercants(f.name)
 
 
 if __name__ == "__main__":

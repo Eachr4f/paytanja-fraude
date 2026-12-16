@@ -33,7 +33,7 @@ Points à justifier dans ce README : partitions, clé, watermark, réplication e
 
 ## Fichiers
 
-Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `spark/publication.py`, `reference/villes.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
+Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `spark/regle_commercant.py`, `spark/publication.py`, `reference/villes.csv`, `reference/commercants_surveilles.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
 
 ## Conventions
 
@@ -125,3 +125,14 @@ docker compose exec spark spark-submit /opt/paytanja/streaming/spark/regle_rafal
 ```
 
 Lire les alertes : `docker exec broker1 /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server broker1:9092 --topic alertes --property print.key=true`.
+
+### Règle « commerçant à risque » (bonus)
+
+Alerte pour toute transaction chez un commerçant de `reference/commercants_surveilles.csv` (colonne `commercant_id`).
+
+- **Sans état, sans fenêtre** : une jointure en `broadcast` avec la liste, dans le même `foreachBatch` que la règle « montant anormal » (même processus Spark, même checkpoint, deux règles publiées en un seul envoi).
+- **Liste relue à chaque micro-batch** : modifier le CSV prend effet au micro-batch suivant, sans redémarrage. Les doublons et les espaces du fichier sont ignorés (sinon une transaction aurait deux alertes).
+- **Données injectées** : le générateur lit la même liste (copiée dans l'image du producteur : après une modification, reconstruire l'image du producteur pour que les fraudes injectées suivent) et injecte, environ toutes les 20 s, une transaction de montant normal chez un commerçant surveillé, étiquetée `commercant_risque`. Les commerçants étant tirés au hasard parmi 100, les transactions honnêtes passent aussi chez les 5 surveillés (étiquette `aucune`), soit environ 5 % du trafic.
+- **Score : 1.0**, comme le prévoit `contrats/alerte.md`. Un score plus faible (par exemple 0,5) refléterait mieux la limite ci-dessous, mais demanderait de modifier le contrat.
+
+Limite : la règle alerte sur **toutes** les transactions de ces commerçants, y compris celles de clients honnêtes. Sa précision est donc limitée par nature, et très basse tant que le trafic honnête passe par ces commerçants.

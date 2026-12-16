@@ -5,6 +5,7 @@ Configuration par variables d'environnement (valeurs par défaut entre parenthè
   KAFKA_BOOTSTRAP (broker1:9092,broker2:9092,broker3:9092), TOPIC (transactions),
   TX_PAR_SECONDE (25), VILLES_CSV (/app/reference/villes.csv),
   FRAUDE_MONTANT_INTERVALLE_S (20), FRAUDE_RAFALE_INTERVALLE_S (30),
+  FRAUDE_COMMERCANT_INTERVALLE_S (20), COMMERCANTS_CSV (/app/reference/commercants_surveilles.csv),
   PAYTANJA_SECRET (obligatoire).
 """
 import json
@@ -15,7 +16,7 @@ import time
 
 from confluent_kafka import Producer
 
-from generateur import Generateur, charger_villes
+from generateur import Generateur, charger_commercants, charger_villes
 from pseudonymisation import charger_secret
 
 BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "broker1:9092,broker2:9092,broker3:9092")
@@ -24,6 +25,8 @@ TX_PAR_SECONDE = float(os.environ.get("TX_PAR_SECONDE", "25"))
 VILLES_CSV = os.environ.get("VILLES_CSV", "/app/reference/villes.csv")
 INTERVALLE_MONTANT_S = float(os.environ.get("FRAUDE_MONTANT_INTERVALLE_S", "20"))
 INTERVALLE_RAFALE_S = float(os.environ.get("FRAUDE_RAFALE_INTERVALLE_S", "30"))
+COMMERCANTS_CSV = os.environ.get("COMMERCANTS_CSV", "/app/reference/commercants_surveilles.csv")
+INTERVALLE_COMMERCANT_S = float(os.environ.get("FRAUDE_COMMERCANT_INTERVALLE_S", "20"))
 PERIODE_STATS_S = 10
 
 stats = {"produites": 0, "livrees": 0, "echecs": 0}
@@ -71,7 +74,9 @@ def main():
     signal.signal(signal.SIGINT, arreter)
 
     generateur = Generateur(charger_villes(VILLES_CSV), charger_secret(), TX_PAR_SECONDE,
-                            INTERVALLE_MONTANT_S, INTERVALLE_RAFALE_S)
+                            INTERVALLE_MONTANT_S, INTERVALLE_RAFALE_S,
+                            commercants_surveilles=charger_commercants(COMMERCANTS_CSV),
+                            intervalle_commercant_s=INTERVALLE_COMMERCANT_S)
     producteur = creer_producteur()
     print(f"Producteur démarré : topic={TOPIC} bootstrap={BOOTSTRAP} cible={TX_PAR_SECONDE} tx/s", flush=True)
 
