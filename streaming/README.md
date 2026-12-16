@@ -33,7 +33,7 @@ Points à justifier dans ce README : partitions, clé, watermark, réplication e
 
 ## Fichiers
 
-Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `reference/villes.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
+Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `spark/publication.py`, `reference/villes.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
 
 ## Conventions
 
@@ -108,3 +108,20 @@ Limites connues :
 - Une rafale de 5 transactions ou moins n'est pas détectée.
 - Une fenêtre est semi-ouverte : 6 transactions réparties sur exactement 60 s ne sont dans aucune fenêtre commune.
 - `transformWithState` (alerte transaction par transaction) n'est pas utilisé : facultatif, non nécessaire à la règle de base.
+
+### Publication des alertes
+
+Chaque règle publie ses alertes dans le topic `alertes` (`spark/publication.py`) : clé = `tx_id`, valeur = JSON `tx_id, regle, score, timestamp_alerte` (contrat `alerte.md`). L'écriture se fait dans `foreachBatch`, avec `acks=all` et le déclencheur de 1 s.
+
+- **Au moins une fois.** Si le job est tué pendant un micro-batch, Spark le rejoue au redémarrage et certaines alertes sont réémises. Le puits Kafka ne les déduplique pas : les consommateurs (ingestion Bronze, tableau de bord, évaluation) dédupliquent sur `(tx_id, regle)`.
+- **Un checkpoint par règle** (`checkpoints/montant`, `checkpoints/rafale`) : jamais partagé ni versionné. Un checkpoint conserve les positions de lecture : après un arrêt, la relance rattrape le retard et publie les alertes correspondantes, avec une latence apparente élevée. Pour une mesure de latence, repartir de checkpoints vides.
+- **Deux processus Spark** (un par règle), lancés dans deux terminaux :
+
+```bash
+cd infra
+docker compose exec -e GOLD_CSV=/opt/paytanja/streaming/reference/gold_moyenne_carte_factice.csv \
+  spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py
+docker compose exec spark spark-submit /opt/paytanja/streaming/spark/regle_rafale.py
+```
+
+Lire les alertes : `docker exec broker1 /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server broker1:9092 --topic alertes --property print.key=true`.

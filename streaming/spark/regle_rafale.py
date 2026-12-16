@@ -3,7 +3,8 @@
   docker compose exec spark spark-submit /opt/paytanja/streaming/spark/regle_rafale.py
 Variables d'environnement : celles de lecture.py, plus
   CHECKPOINT_DIR  (/opt/paytanja-data/checkpoints/rafale)
-Ne lit jamais fraude_injectee. La publication dans Kafka relève de T23.
+Voir aussi publication.py (TOPIC_ALERTES).
+Ne lit jamais fraude_injectee. Les alertes sont publiées dans le topic `alertes`.
 """
 import os
 
@@ -11,6 +12,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from lecture import lire_transactions
+from publication import publier_alertes
 
 SEUIL = 5               # alerte au-delà de 5 transactions
 FENETRE = "1 minute"
@@ -41,9 +43,7 @@ def alertes_rafale(agreges: DataFrame) -> DataFrame:
 
 def traiter(lot: DataFrame, lot_id: int):
     """Un micro-batch : les fenêtres dont le compteur a changé et dépasse le seuil."""
-    for a in alertes_rafale(lot).collect():   # quelques lignes au plus par micro-batch
-        print(f"ALERTE lot={lot_id} tx_id={a.tx_id} regle={a.regle} "
-              f"score={a.score} timestamp_alerte={a.timestamp_alerte}", flush=True)
+    publier_alertes(alertes_rafale(lot))
 
 
 def main():
