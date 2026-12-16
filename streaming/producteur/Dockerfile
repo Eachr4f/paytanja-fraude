@@ -6,4 +6,5 @@ COPY producteur/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY producteur/ /app/
 COPY reference/villes.csv /app/reference/villes.csv
+COPY reference/commercants_surveilles.csv /app/reference/commercants_surveilles.csv
 CMD ["python", "producteur.py"]
