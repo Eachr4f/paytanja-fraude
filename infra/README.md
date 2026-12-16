@@ -23,7 +23,7 @@ Ce dossier regroupe tout ce qui fait tourner le projet sur une machine : les ser
 | Fichier | Rôle | Tâche |
 | --- | --- | --- |
 | `docker-compose.yml` | Kafka (3 brokers), Cassandra (1 nœud), Spark, Airflow | T04, T05 |
-| `spark/Dockerfile` | Image Spark 4.1.4 (Java 21) + Iceberg 1.12.0 + connecteur Kafka | T05 |
+| `spark/Dockerfile` | Image Spark 4.1.4 (Java 21) + Iceberg 1.12.0 + connecteur Kafka + pilote Cassandra | T05, T30 |
 | `airflow/Dockerfile` | Image Airflow 3.4.0 + Java 21 + PySpark 4.1.4 + mêmes jars | T05 |
 | `conf/spark/spark-defaults.conf` | Configuration Spark commune : catalogue Iceberg `lakehouse`, 6 partitions de shuffle | T05 |
 | `conf/spark/log4j2.properties` | Journaux Spark réduits aux avertissements | T05 |
@@ -111,6 +111,7 @@ Dans Airflow, une tâche lance `spark-submit` de la même façon, dans le conten
 | Base | `apache/spark:4.1.4-java21-python3` (Python 3.10) | `apache/airflow:3.4.0-python3.12` (Debian 13) |
 | Java | 21 | 21 (Debian 13 ne fournit plus Java 17 ; Spark 4.1 accepte 17 et 21) |
 | Spark | 4.1.4 | PySpark 4.1.4 |
+| Paquet Python ajouté | `cassandra-driver 3.29.3` (T30) | — |
 | Jars ajoutés | `iceberg-spark-runtime-4.1_2.13-1.12.0`, `spark-sql-kafka-0-10_2.13-4.1.4` et ses dépendances (`spark-token-provider-kafka`, `kafka-clients 3.9.1`, `commons-pool2 2.12.1`) | Les mêmes |
 
 Les jars sont intégrés aux images : aucun téléchargement au lancement d'un job, donc pas besoin d'Internet pendant la démo.
@@ -172,4 +173,4 @@ En plus : chaque job Spark supplémentaire ajoute environ 0,6 à 1 Go (driver li
 
 ### Point d'attention pour la partie temps réel
 
-Le connecteur Spark-Cassandra (`com.datastax.spark:spark-cassandra-connector`) n'existe sur Maven Central que jusqu'à la version 3.5.1, prévue pour Spark 3.5. Aucune version n'existe pour Spark 4. Il n'est donc pas inclus dans l'image. Pour l'écriture dans Cassandra (T30), le plus sûr est le pilote Python `cassandra-driver` dans `foreachBatch`. Tester la version 3.5.1 avec Spark 4.1 est possible, sans garantie.
+Le connecteur Spark-Cassandra (`com.datastax.spark:spark-cassandra-connector`) n'existe sur Maven Central que jusqu'à la version 3.5.1, prévue pour Spark 3.5. Aucune version n'existe pour Spark 4. Il n'est donc pas inclus dans l'image. Décision T30 : l'écriture dans Cassandra utilise le pilote Python `cassandra-driver` (installé dans l'image Spark) dans `foreachBatch`. Tester le connecteur 3.5.1 avec Spark 4.1 aurait été possible, sans garantie.
