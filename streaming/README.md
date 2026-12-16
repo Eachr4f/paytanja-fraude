@@ -33,7 +33,7 @@ Points à justifier dans ce README : partitions, clé, watermark, réplication e
 
 ## Fichiers
 
-Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `spark/regle_commercant.py`, `spark/publication.py`, `reference/villes.csv`, `reference/commercants_surveilles.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
+Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `spark/regle_commercant.py`, `spark/publication.py`, `spark/ecriture_cassandra.py`, `cassandra/schema.cql`, `cassandra/creer_schema.sh`, `reference/villes.csv`, `reference/commercants_surveilles.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
 
 ## Conventions
 
@@ -136,3 +136,23 @@ Alerte pour toute transaction chez un commerçant de `reference/commercants_surv
 - **Score : 1.0**, comme le prévoit `contrats/alerte.md`. Un score plus faible (par exemple 0,5) refléterait mieux la limite ci-dessous, mais demanderait de modifier le contrat.
 
 Limite : la règle alerte sur **toutes** les transactions de ces commerçants, y compris celles de clients honnêtes. Sa précision est donc limitée par nature, et très basse tant que le trafic honnête passe par ces commerçants.
+
+### Cassandra : les 20 dernières transactions d'une carte
+
+Modèle construit à partir de la requête `SELECT * FROM paytanja.transactions_par_carte WHERE carte_id = ? LIMIT 20` (`cassandra/schema.cql`).
+
+- **Clé de partition `carte_id`** : toutes les transactions d'une carte sont dans la même partition, donc sur le même nœud. **Clustering `ts DESC, tx_id ASC`** : la partition est déjà triée de la plus récente à la plus ancienne, la requête lit les 20 premières lignes sans tri.
+- **`tx_id` dans la clé** : deux transactions d'une même carte peuvent avoir la même milliseconde ; sans lui, la seconde écraserait la première.
+- **Écriture idempotente.** Un `INSERT` Cassandra est un upsert : un micro-batch rejoué après un redémarrage réécrit les mêmes lignes sans doublon.
+- **Pilote Python et non connecteur Spark.** Le connecteur `spark-cassandra-connector` n'existe pas pour Spark 4 (voir `infra/README.md`). Le job `ecriture_cassandra.py` ramène le micro-batch (quelques dizaines de lignes) sur le driver et l'écrit avec `cassandra-driver` (requêtes préparées, niveau de cohérence `ONE`). Un échec d'écriture arrête le job ; le checkpoint (`checkpoints/cassandra`) rejoue le micro-batch au redémarrage.
+- **Montant et date.** Le `montant` (double dans le contrat) est converti en `decimal` à 2 décimales ; `ts` (heure de la transaction) est envoyé en millisecondes pour ne pas dépendre du fuseau horaire.
+- **Lignes rejetées.** Une transaction sans `carte_id`, `tx_id` ou date lisible ne peut pas être écrite (clé nulle) : elle est comptée et signalée sur la sortie d'erreur.
+
+```bash
+bash streaming/cassandra/creer_schema.sh        # une fois, Cassandra démarrée
+cd infra
+docker compose exec spark spark-submit /opt/paytanja/streaming/spark/ecriture_cassandra.py
+docker exec cassandra-1 cqlsh -e "SELECT * FROM paytanja.transactions_par_carte WHERE carte_id = '<pseudonyme>' LIMIT 20"
+```
+
+Limite : la partition d'une carte grandit sans limite. En production, on la bornerait (TTL ou clé de partition par mois). Ce n'est pas bloquant pour le projet.

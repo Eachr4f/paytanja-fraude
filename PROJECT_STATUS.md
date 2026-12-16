@@ -15,7 +15,7 @@ Mis à jour par chaque membre dans la même pull request que son travail.
 | --- | --- |
 | Phase en cours | Phase 2 : règles et batch |
 | Date de rendu | 10 janvier 2027 |
-| Tâches terminées | 13 sur 43 |
+| Tâches terminées | 15 sur 43 |
 | Tâches bloquées | 0 |
 | Dernière mise à jour | 16 décembre 2026 |
 
@@ -53,7 +53,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 | --- | --- | --- | --- | --- | --- |
 | T10 | Créer les topics `transactions` (6 partitions, réplication 3) et `alertes` | Member 1 (Achraf) | Completed | High | T04 |
 | T11 | Producteur fiable (`acks=all`, idempotence, au moins 20 tx/s, fraudes injectées) | Member 1 (Achraf) | Completed | High | T02, T10 |
-| T12 | Pseudonymisation de `carte_id` dès le producteur *(bonus)* | Member 1 (Achraf) | In Progress | Medium | T02 |
+| T12 | Pseudonymisation de `carte_id` dès le producteur *(bonus)* | Member 1 (Achraf) | Completed | Medium | T02 |
 | T13 | Définir les tables Iceberg Bronze, Silver, Gold | Member 2 (Soulaiman) | Not Started | High | T03, T05 |
 | T14 | Ingestion Bronze des transactions sans doublon (checkpoint, `foreachBatch`, `MERGE` sur `tx_id`) | Member 2 (Soulaiman) | Not Started | High | T11, T13 |
 | T15 | Premier test de redémarrage de l'ingestion Bronze | Member 2 (Soulaiman) | Not Started | High | T14 |
@@ -76,7 +76,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 
 | ID | Tâche | Responsable | Statut | Priorité | Dépend de |
 | --- | --- | --- | --- | --- | --- |
-| T30 | Table Cassandra des 20 dernières transactions et son écriture | Member 1 (Achraf) | Not Started | High | T20 |
+| T30 | Table Cassandra des 20 dernières transactions et son écriture | Member 1 (Achraf) | Completed | High | T20 |
 | T31 | Justifier la réplication et les niveaux de cohérence (TP et production) | Member 1 (Achraf) | Not Started | Medium | T30 |
 | T32 | Test de redémarrage de bout en bout (sans perte ni doublon) | Member 1 (Achraf) | Not Started | High | T23, T30, T15 |
 | T33 | Mesure de la latence des alertes | Member 1 (Achraf) | Not Started | High | T23 |
