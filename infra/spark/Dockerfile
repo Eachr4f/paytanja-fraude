@@ -1,5 +1,6 @@
 # Image Spark du projet : Spark 4.1 (stack du TP) + Iceberg 1.12 + connecteur Kafka.
-# Sert aux traitements en continu (règles d'Achraf, ingestion Bronze de Soulaiman).
+# Sert aux traitements en continu (règles d'Achraf, ingestion Bronze de Soulaiman) et à
+# l'écriture dans Cassandra (pilote Python cassandra-driver).
 # Les jars sont intégrés à l'image : aucun téléchargement au lancement d'un job.
 FROM apache/spark:4.1.4-java21-python3
 
@@ -18,6 +19,12 @@ ADD --chmod=644 ${MAVEN}/org/apache/spark/spark-sql-kafka-0-10_2.13/${SPARK_VERS
 ADD --chmod=644 ${MAVEN}/org/apache/spark/spark-token-provider-kafka-0-10_2.13/${SPARK_VERSION}/spark-token-provider-kafka-0-10_2.13-${SPARK_VERSION}.jar /opt/spark/jars/
 ADD --chmod=644 ${MAVEN}/org/apache/kafka/kafka-clients/${KAFKA_CLIENTS_VERSION}/kafka-clients-${KAFKA_CLIENTS_VERSION}.jar /opt/spark/jars/
 ADD --chmod=644 ${MAVEN}/org/apache/commons/commons-pool2/${COMMONS_POOL2_VERSION}/commons-pool2-${COMMONS_POOL2_VERSION}.jar /opt/spark/jars/
+
+# Pilote Cassandra (T30) : le connecteur spark-cassandra-connector n'existe pas pour Spark 4.
+# pip est installé s'il manque dans l'image de base.
+RUN python3 -m pip --version >/dev/null 2>&1 \
+ || (apt-get update && apt-get install -y --no-install-recommends python3-pip && rm -rf /var/lib/apt/lists/*) \
+ && python3 -m pip install --no-cache-dir cassandra-driver==3.29.3
 
 # Dossier des données partagées (entrepôt Iceberg, checkpoints). Le volume nommé
 # reprend ces droits à sa création : uid 185 (spark), groupe 0, écriture pour le groupe.
