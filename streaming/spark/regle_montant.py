@@ -4,7 +4,8 @@
 Variables d'environnement : celles de lecture.py, plus
   GOLD_CSV        faux Gold ; si absente, la table lakehouse.gold.moyenne_carte est lue
   CHECKPOINT_DIR  (/opt/paytanja-data/checkpoints/montant)
-Ne lit jamais fraude_injectee. La publication dans Kafka relève de T23.
+Voir aussi publication.py (TOPIC_ALERTES).
+Ne lit jamais fraude_injectee. Les alertes sont publiées dans le topic `alertes`.
 """
 import os
 
@@ -12,6 +13,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from lecture import lire_transactions
+from publication import publier_alertes
 
 TABLE_GOLD = "lakehouse.gold.moyenne_carte"   # contrats/gold_moyenne_carte.md
 SCHEMA_GOLD = "carte_id string, moyenne_montant double, nb_transactions bigint, date_calcul date"
@@ -46,10 +48,7 @@ def alertes_montant(transactions: DataFrame, gold) -> DataFrame:
 
 def traiter(lot: DataFrame, lot_id: int):
     """Un micro-batch : le Gold est relu ici pour voir la mise à jour quotidienne."""
-    alertes = alertes_montant(lot, lire_gold(lot.sparkSession)).collect()
-    for a in alertes:   # quelques lignes au plus par micro-batch
-        print(f"ALERTE lot={lot_id} tx_id={a.tx_id} regle={a.regle} "
-              f"score={a.score} timestamp_alerte={a.timestamp_alerte}", flush=True)
+    publier_alertes(alertes_montant(lot, lire_gold(lot.sparkSession)))
 
 
 def main():
