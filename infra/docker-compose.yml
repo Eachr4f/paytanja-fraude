@@ -24,6 +24,17 @@ x-kafka-env: &kafka-env
   KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
   KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
   KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  # Doit être le point de montage du volume : par défaut, l'image écrit dans /tmp/kafka-logs et tout
+  # (topics, messages) serait perdu à chaque recréation des conteneurs.
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  # Pas de création automatique : un topic oublié aurait 1 partition et 1 copie au lieu de 6 et 3.
+  # Les topics sont créés par streaming/kafka/creer_topics.sh.
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  # Élection du contrôleur : délais allongés (défauts : 1000, 2000 et 1000 ms). Sur un disque lent,
+  # les 3 brokers se présentaient en même temps à chaque tour et aucun leader n'était élu.
+  KAFKA_CONTROLLER_QUORUM_ELECTION_TIMEOUT_MS: 5000
+  KAFKA_CONTROLLER_QUORUM_FETCH_TIMEOUT_MS: 10000
+  KAFKA_CONTROLLER_QUORUM_ELECTION_BACKOFF_MAX_MS: 5000
   KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"                # à ajuster après docker stats (cible : 8 Go)
 
 services:

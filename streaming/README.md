@@ -35,6 +35,44 @@ Points à justifier dans ce README : partitions, clé, watermark, réplication e
 
 Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `spark/regle_commercant.py`, `spark/publication.py`, `spark/ecriture_cassandra.py`, `cassandra/schema.cql`, `cassandra/creer_schema.sh`, `reference/villes.csv`, `reference/commercants_surveilles.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
 
+## Mise à jour du 16 décembre 2026 : à faire une fois après le `git pull`
+
+La configuration de Kafka a changé dans `infra/docker-compose.yml`. **Sans les étapes ci-dessous, le producteur n'a plus de topic où écrire.**
+
+| Changement | Raison |
+| --- | --- |
+| Kafka enregistre ses données dans son volume (`KAFKA_LOG_DIRS`) | Il écrivait dans `/tmp/kafka-logs` : recréer les conteneurs effaçait tous les topics et messages |
+| Plus de création automatique des topics | Un topic oublié était créé avec 1 partition et 1 copie au lieu de 6 et 3 |
+| Délais d'élection du contrôleur allongés | Sur un disque lent, les 3 brokers n'arrivaient pas à élire un leader et le producteur restait bloqué |
+| `creer_topics.sh` fonctionne dans Git Bash (Windows) | Git Bash transformait `/opt/...` en chemin Windows |
+| `creer_schema.sh` attend jusqu'à 60 s | Délai dépassé sur un disque lent |
+
+Arrêter d'abord les jobs Spark en cours (Ctrl+C), puis :
+
+```bash
+cd infra
+# 1. Arrêter le producteur
+docker compose --profile producteur stop producteur
+# 2. Recréer les brokers (les messages Kafka actuels sont effacés, une dernière fois)
+docker compose --profile kafka --profile spark up -d --wait
+# 3. Créer les topics : doit afficher « Topics conformes. »
+bash ../streaming/kafka/creer_topics.sh
+# 4. Supprimer les anciens checkpoints : ils pointent vers des messages qui n'existent plus
+docker compose exec spark sh -c "rm -rf /opt/paytanja-data/checkpoints/montant /opt/paytanja-data/checkpoints/rafale /opt/paytanja-data/checkpoints/cassandra"
+# 5. Relancer le producteur, puis les jobs Spark
+docker compose --profile producteur up -d producteur
+```
+
+Sous Windows, dans PowerShell, remplacer `bash` par `& "C:\Program Files\Git\bin\bash.exe"` à l'étape 3 (`bash` seul y lance WSL).
+
+Ensuite, `docker compose down` puis `up` conserve les topics et les messages ; `down -v` efface tout, y compris Cassandra et l'entrepôt Iceberg : il faut alors relancer `creer_topics.sh` et `creer_schema.sh`.
+
+Si le producteur affiche en boucle `Coordinator load in progress`, Kafka n'a pas de leader, même si Docker affiche `healthy`. Vérifier avec la commande suivante, puis faire `docker restart broker3` :
+
+```bash
+docker exec broker1 /opt/kafka/bin/kafka-metadata-quorum.sh --bootstrap-server broker1:9092 describe --status
+```
+
 ## Conventions
 
 - Règles de détection : **ne jamais lire `fraude_injectee`**.
@@ -84,10 +122,10 @@ Alerte si `montant > 10 × moyenne_montant` (strict), par jointure du flux avec 
 
 Il reprend la moyenne de base de chaque carte du générateur. Il dépend du secret et n'est pas versionné.
 
+Depuis `infra/`. La première commande fonctionne telle quelle dans PowerShell et dans bash ; dans Git Bash (Windows), la précéder de `MSYS_NO_PATHCONV=1`. Docker Compose lit le secret dans `infra/.env`, Python n'est pas nécessaire sur la machine.
+
 ```bash
-set -a; source infra/.env; set +a
-python3 streaming/reference/generer_gold_factice.py
-cd infra
+docker compose --profile producteur run --rm -v "${PWD}/../streaming:/work" producteur python /work/reference/generer_gold_factice.py
 docker compose exec -e GOLD_CSV=/opt/paytanja/streaming/reference/gold_moyenne_carte_factice.csv \
   spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py
 ```
