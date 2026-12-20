@@ -38,12 +38,17 @@ Points à justifier dans ce README : rôle de chaque couche, clé de dédoublonn
 | `tests/test_tables.py` | Colonnes conformes aux contrats, partitions, relance, `MERGE` (entrepôt temporaire) | T13 |
 | `ingestion_bronze/ingestion_transactions.py` | Copie en continu le topic `transactions` dans Bronze, sans doublon | T14 |
 | `tests/test_ingestion_transactions.py` | Rejeu, doublons, messages incomplets (entrepôt temporaire) | T14 |
-| `tests/verifier_bronze.py` | Compare Bronze à Kafka : doublons et transactions manquantes | T14, T15 |
+| `ingestion_bronze/ingestion_alertes.py` | Copie en continu le topic `alertes` dans Bronze, sans doublon sur `(tx_id, regle)` | T25 |
+| `tests/test_ingestion_alertes.py` | Alerte réémise, plusieurs règles par paiement, date illisible (entrepôt temporaire) | T25 |
+| `jobs/bronze_vers_silver.py` | Nettoie un jour de Bronze vers Silver et `silver.rejets` (idempotent) | T26 |
+| `dags/paytanja_quotidien.py` | DAG Airflow quotidien | T26 |
+| `tests/test_bronze_vers_silver.py` | Règles de rejet, retardataires, doublons, idempotence (entrepôt temporaire) | T26 |
+| `tests/verifier_bronze.py` | Compare Bronze à Kafka (`transactions` ou `alertes`) : doublons et messages manquants | T14, T15, T25 |
 | `tests/test_redemarrage.py` | Tue le job 6 fois en plein micro-batch, le relance et contrôle Bronze | T15 |
 
 ## Fichiers qui seront ajoutés
 
-L'ingestion Bronze des alertes, un job par étape du DAG, le DAG, la requête d'évaluation, ainsi que, dans ce README, les sections « Résultats de l'évaluation » (tableau par règle) et « Limites ».
+Le contrôle qualité et l'étape Silver → Gold du DAG, la requête d'évaluation, ainsi que, dans ce README, les sections « Résultats de l'évaluation » (tableau par règle) et « Limites ».
 
 ## Conventions
 
@@ -142,7 +147,122 @@ Bilan : 72 816 lignes, 72 816 `tx_id` distincts, **0 doublon, 0 transaction manq
 
 Ce test couvre l'ingestion Bronze seule. Le test de bout en bout (règles, alertes, Cassandra) relève de T32.
 
-## Choix justifiés
+## Ingestion Bronze des alertes (T25)
+
+```bash
+cd infra
+docker compose exec spark spark-submit /opt/paytanja/batch/ingestion_bronze/ingestion_alertes.py       # en continu, Ctrl+C pour arrêter
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/verifier_bronze.py alertes          # « BRONZE OK »
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_ingestion_alertes.py           # 5 tests, OK
+```
+
+Même mécanisme que T14 (checkpoint, `foreachBatch`, `MERGE`), avec deux différences :
+
+- **Clé `(tx_id, regle)`.** Le topic est publié « au moins une fois » : une alerte peut arriver plusieurs fois (redémarrage du job d'Achraf, fenêtres glissantes de la rafale). Elle n'est gardée qu'une fois. Un même paiement peut en revanche avoir plusieurs alertes justes, une par règle : un paiement de 99 999 MAD chez un commerçant surveillé a une ligne `montant_anormal` et une ligne `commercant_risque`.
+- **`timestamp_alerte` converti en date** dès Bronze, comme le prévoit `contrats/alerte.md`. Une date illisible devient `null` mais la ligne est gardée. Une alerte sans `tx_id` ou sans `regle` est écartée et comptée (`sans_cle`).
+
+La première alerte reçue est gardée : si la même alerte revient avec un autre `timestamp_alerte`, la première heure reste, ce qui convient pour mesurer la latence.
+
+Résultats du 19 déc. 2026, avec le producteur et les règles « montant anormal », « commerçant à risque » et « rafale » :
+
+| Essai | Résultat |
+| --- | --- |
+| Premier lancement | 602 alertes, 0 doublon, 0 manquante |
+| Job tué (`kill -9`) puis relancé | 809 alertes, 0 doublon, 0 manquante |
+| Checkpoint supprimé, tout le topic relu (892 messages) | 1 129 alertes, 0 doublon, 0 manquante |
+
+Répartition après 10 minutes : 829 `commercant_risque`, 150 `rafale`, 32 `montant_anormal`.
+
+## DAG quotidien : Bronze → Silver (T26)
+
+Chaque nuit à 01:00 UTC, Airflow traite **la veille** : il prend les transactions de ce jour dans Bronze, les nettoie et les range dans Silver.
+
+```mermaid
+flowchart LR
+    K[(Kafka<br/>transactions)] -->|en continu, T14| B[(bronze.transactions)]
+    B -->|chaque nuit, T26| J[bronze_vers_silver.py<br/>jour J]
+    J -->|lignes valides| S[(silver.transactions<br/>partition J)]
+    J -->|lignes refusées + raison| R[(silver.rejets<br/>partition J)]
+    S -.->|T27 puis T28| G[(gold.*)]
+```
+
+```bash
+cd infra
+docker compose --profile airflow up -d airflow                                                    # http://localhost:8080
+docker compose exec airflow airflow dags trigger paytanja_quotidien --conf '{"jour": "2026-12-19"}'  # un jour précis
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_bronze_vers_silver.py       # 7 tests, OK
+```
+
+Dans l'interface : DAG `paytanja_quotidien`, bouton **Trigger**, champ `jour`. Vide : la veille.
+
+### Le DAG
+
+| Réglage | Valeur | Pourquoi |
+| --- | --- | --- |
+| Planification | `0 1 * * *` (01:00 UTC) | Les paiements de la veille sont arrivés dans Bronze |
+| Jour traité | paramètre `jour`, sinon la veille du lancement | Relancer un jour précis à la main |
+| `catchup` | `False` | Après une semaine d'arrêt, Airflow ne relance pas 7 jours d'un coup ; on relance à la main les jours voulus |
+| `max_active_runs` | 1 | Deux exécutions n'écrivent jamais en même temps dans les mêmes tables |
+| `retries` | 1, après 2 minutes | Une panne passagère (mémoire, disque) ne fait pas échouer la nuit |
+| Lancement de Spark | `BashOperator` + `spark-submit` | Spark est installé dans l'image Airflow ; aucun service en plus |
+
+### Ce que fait le job pour le jour J
+
+```mermaid
+flowchart TD
+    A[Ligne de Bronze] --> D{Date lisible<br/>et pas dans le futur ?}
+    D -->|oui| JP[jour = date du paiement]
+    D -->|non| JA[jour = date d'arrivée dans Bronze]
+    JP --> F{jour = J ?}
+    JA --> F
+    F -->|non| X[Ignorée : traitée un autre jour]
+    F -->|oui| C{Tous les contrôles passent<br/>et première arrivée du tx_id ?}
+    C -->|oui| S[(silver.transactions)]
+    C -->|non| R[(silver.rejets<br/>avec la raison)]
+```
+
+1. **Typage** : `timestamp` (texte) devient une vraie date.
+2. **Contrôles** (`contrats/transaction.md`). Une ligne peut avoir plusieurs raisons, séparées par des virgules :
+
+| Raison | Condition |
+| --- | --- |
+| `tx_id invalide` | Pas de la forme `T-` + 12 caractères hexadécimaux |
+| `carte_id invalide` | Pas 16 caractères hexadécimaux |
+| `montant invalide` | Nul ou inférieur ou égal à 0 |
+| `ville inconnue` | Hors des 6 villes |
+| `commercant_id invalide` | Hors de `M-001` à `M-100` |
+| `date illisible` / `date dans le futur` | Texte illisible, ou paiement daté plus de 5 minutes après son arrivée |
+| `fraude_injectee invalide` | Valeur hors du contrat |
+| `doublon` | `tx_id` déjà vu : la première arrivée est gardée |
+
+3. **`fraude_injectee` est gardé** dans Silver : l'évaluation (T34) en a besoin. Aucun contrôle ni calcul de Silver ne s'en sert pour décider.
+
+### Choix justifiés
+
+- **Jour du paiement, pas jour d'arrivée.** Un paiement de 23:59:59 qui arrive à 00:00:05 appartient à la veille. C'est arrivé en vrai : les 32 667 paiements du 16 sont tous arrivés dans Bronze le 17, et 29 987 paiements du 17 ne sont arrivés que le 19. Une ligne sans date fiable est rattachée à son jour d'arrivée, pour être rejetée une fois et une seule.
+- **Lecture de Bronze à partir du jour J** (`ingested_at >= J`). Un paiement n'arrive jamais avant d'avoir eu lieu : les partitions plus anciennes ne sont pas lues. Il n'y a pas de borne haute : relancer un jour plus tard récupère les retardataires.
+- **Idempotence par remplacement.** Les deux tables sont réécrites pour le jour J seulement, en une opération Iceberg chacune (`overwrite` filtré sur `jour = J`). Un `INSERT INTO` doublerait les lignes à chaque relance. Si Bronze n'a plus rien pour J, la relance vide aussi J dans Silver.
+- **Rejets gardés, pas supprimés.** Ils restent consultables avec leur raison et serviront au taux de rejet du contrôle qualité (T27).
+
+### Résultats du 20 déc. 2026
+
+| Jour | Bronze | `silver.transactions` | `silver.rejets` |
+| --- | --- | --- | --- |
+| 16 déc. | 32 667 | 32 667 | 0 |
+| 17 déc. | 44 740 | 44 740 | 0 |
+| 18 déc. (lancement automatique de 01:00) | 0 | 0 | 0 |
+| 19 déc. | 36 475 | 36 475 | 0 |
+
+- **Idempotence** : le 19 a été traité 3 fois par le DAG. Après la dernière relance, le contenu de Silver (somme d'empreintes de toutes les colonnes, par jour) est **identique au chiffre près**.
+- **Cohérence** : pour chaque jour, Silver + rejets = Bronze.
+- **Aucun rejet** dans les vraies données : le producteur ne crée que des lignes conformes. Les 7 tests couvrent chaque règle de rejet. La démonstration d'une ligne invalide se fera avec le contrôle qualité (T27).
+
+Limites :
+
+- Les deux tables sont écrites l'une après l'autre : si le job s'arrête entre les deux, Silver est à jour mais pas les rejets. La relance du jour remet tout en ordre.
+- Une ligne qui arrive après le traitement de son jour n'entre dans Silver qu'à la prochaine relance de ce jour.
+
+## Choix justifiés (tables et Bronze)
 
 - **Bronze fidèle.** Aucune colonne obligatoire et `timestamp` gardé en texte : une ligne incomplète ou une date illisible est conservée. Si une règle de nettoyage est fausse, Silver se recalcule depuis Bronze.
 - **Partitions.** Bronze est rangé par jour d'arrivée (écriture en continu). Silver et les indicateurs sont rangés par `jour` de la transaction (UTC) : le DAG remplace la partition du jour, ce qui le rend idempotent.

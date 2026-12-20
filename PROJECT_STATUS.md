@@ -15,9 +15,9 @@ Mis à jour par chaque membre dans la même pull request que son travail.
 | --- | --- |
 | Phase en cours | Phase 2 : règles et batch |
 | Date de rendu | 10 janvier 2027 |
-| Tâches terminées | 18 sur 43 |
+| Tâches terminées | 20 sur 43 |
 | Tâches bloquées | 0 |
-| Dernière mise à jour | 17 décembre 2026 |
+| Dernière mise à jour | 20 décembre 2026 |
 
 Légende des statuts : **Not Started**, **In Progress**, **Completed**, **Blocked**. Priorités : **High**, **Medium**, **Low**.
 
@@ -67,8 +67,8 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 | T22 | Règle « rafale » | Member 1 (Achraf) | Completed | High | T20 |
 | T23 | Publication des alertes dans le topic `alertes` | Member 1 (Achraf) | Completed | High | T21, T22 |
 | T24 | Règle « commerçant à risque » *(bonus)* | Member 1 (Achraf) | Completed | Medium | T20 |
-| T25 | Ingestion des alertes dans Bronze, sans doublon | Member 2 (Soulaiman) | Not Started | Medium | T13, T23 |
-| T26 | DAG Airflow quotidien Bronze → Silver, idempotent | Member 2 (Soulaiman) | Not Started | High | T14 |
+| T25 | Ingestion des alertes dans Bronze, sans doublon | Member 2 (Soulaiman) | Completed | Medium | T13, T23 |
+| T26 | DAG Airflow quotidien Bronze → Silver, idempotent | Member 2 (Soulaiman) | Completed | High | T14 |
 | T27 | Contrôle qualité bloquant (échec volontaire démontré) | Member 2 (Soulaiman) | Not Started | High | T26 |
 | T28 | Silver → Gold : indicateurs par jour et ville, moyenne par carte ; publier un premier Gold | Member 2 (Soulaiman) | Not Started | High | T27 |
 
