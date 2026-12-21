@@ -1,9 +1,8 @@
-"""DAG quotidien PayTanja : Bronze -> Silver (T26) puis contrôle qualité bloquant (T27), pour la veille.
+"""DAG quotidien PayTanja : Bronze -> Silver (T26), contrôle qualité bloquant (T27), Silver -> Gold (T28).
 
 Chaque nuit à 01:00 UTC, traite le jour précédent. Pour traiter un autre jour, lancer le DAG à la
 main (bouton « Trigger ») avec le paramètre `jour` (AAAA-MM-JJ).
-Si le contrôle qualité échoue, les tâches suivantes ne sont pas lancées.
-Suite prévue : Silver -> Gold (T28), après le contrôle qualité.
+Si le contrôle qualité échoue, silver_vers_gold n'est pas lancée : Gold garde la version de la veille.
 """
 from datetime import datetime, timedelta
 
@@ -17,7 +16,7 @@ JOUR = ("{{ params.jour if params.jour else "
 
 with DAG(
     dag_id="paytanja_quotidien",
-    description="Bronze -> Silver (puis qualité et Gold) pour un jour",
+    description="Bronze -> Silver -> contrôle qualité -> Gold, pour un jour",
     schedule="0 1 * * *",
     start_date=datetime(2026, 12, 1),
     catchup=False,               # pas de rattrapage automatique des jours manqués
@@ -39,4 +38,9 @@ with DAG(
         retries=0,   # des données fausses le restent : relancer ne servirait à rien
     )
 
-    bronze_vers_silver >> controle_qualite
+    silver_vers_gold = BashOperator(
+        task_id="silver_vers_gold",
+        bash_command=f"spark-submit --conf spark.ui.enabled=false {JOBS}/silver_vers_gold.py --jour {JOUR}",
+    )
+
+    bronze_vers_silver >> controle_qualite >> silver_vers_gold

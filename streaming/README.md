@@ -35,6 +35,12 @@ Points à justifier dans ce README : partitions, clé, watermark, réplication e
 
 Présents : `producteur/` (générateur, pseudonymisation, envoi), `kafka/creer_topics.sh`, `spark/lecture.py`, `spark/regle_montant.py`, `spark/regle_rafale.py`, `spark/regle_commercant.py`, `spark/publication.py`, `spark/ecriture_cassandra.py`, `cassandra/schema.cql`, `cassandra/creer_schema.sh`, `reference/villes.csv`, `reference/commercants_surveilles.csv`, `reference/generer_gold_factice.py`. Un fichier par responsabilité (producteur, lecture, une règle par fichier, publication, script de topics, définition de la table Cassandra, mesure de latence), plus, à la fin de ce README, les sections « Choix justifiés », « Résultats de latence » et « Limites ».
 
+## Mise à jour du 21 décembre 2026 : le vrai Gold est publié
+
+Le DAG quotidien remplit maintenant `lakehouse.gold.moyenne_carte` (T28) : 500 cartes, calculées sur les 30 derniers jours de Silver, chaque nuit après le contrôle qualité. **Lancer `regle_montant.py` sans `GOLD_CSV`** : la règle lit la vraie table. Le faux Gold en CSV ne sert plus qu'aux tests sans Airflow. Les commandes de ce README ont été mises à jour, et la règle affiche au démarrage le Gold qu'elle utilise (`Gold utilisé : table ...` ou `ATTENTION : faux Gold utilisé`).
+
+Vérifié le 21 décembre avec `regle_montant.py` sur des topics de test : alerte au-dessus de 10 × la moyenne, aucune à l'égalité ni pour une carte absente de Gold. Détails dans [`batch/README.md`](../batch/README.md#silver--gold-t28).
+
 ## Mise à jour du 16 décembre 2026 : à faire une fois après le `git pull`
 
 La configuration de Kafka a changé dans `infra/docker-compose.yml`. **Sans les étapes ci-dessous, le producteur n'a plus de topic où écrire.**
@@ -118,7 +124,9 @@ Alerte si `montant > 10 × moyenne_montant` (strict), par jointure du flux avec 
 - **Carte sans moyenne, table vide ou absente :** aucune alerte. Les cartes nouvelles sont des faux négatifs.
 - **Watermark :** la règle est sans état, il ne change pas son résultat. Il est appliqué en amont pour la règle rafale.
 
-### Faux Gold (avant le premier vrai Gold)
+### Faux Gold (seulement pour tester sans Airflow)
+
+**Depuis le 21 décembre, le vrai Gold existe : ne pas utiliser le faux Gold pour les résultats, l'évaluation ni la démonstration.** Il reste utile pour tester la règle sur une machine où le DAG n'a jamais tourné.
 
 Il reprend la moyenne de base de chaque carte du générateur. Il dépend du secret et n'est pas versionné.
 
@@ -130,7 +138,12 @@ docker compose exec -e GOLD_CSV=/opt/paytanja/streaming/reference/gold_moyenne_c
   spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py
 ```
 
-Sans `GOLD_CSV`, le job lit la vraie table Gold.
+Sans `GOLD_CSV` (cas normal), le job lit la vraie table Gold. **Au démarrage, la règle affiche le Gold utilisé** :
+
+```text
+Gold utilisé : table lakehouse.gold.moyenne_carte, 500 cartes, calculée le 2026-12-19     ← normal
+ATTENTION : faux Gold utilisé (GOLD_CSV=...), 500 cartes                                ← test seulement
+```
 
 ### Règle « rafale »
 
@@ -157,8 +170,7 @@ Chaque règle publie ses alertes dans le topic `alertes` (`spark/publication.py`
 
 ```bash
 cd infra
-docker compose exec -e GOLD_CSV=/opt/paytanja/streaming/reference/gold_moyenne_carte_factice.csv \
-  spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py
+docker compose exec spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py   # lit le vrai Gold
 docker compose exec spark spark-submit /opt/paytanja/streaming/spark/regle_rafale.py
 ```
 

@@ -15,9 +15,9 @@ Mis à jour par chaque membre dans la même pull request que son travail.
 | --- | --- |
 | Phase en cours | Phase 2 : règles et batch |
 | Date de rendu | 10 janvier 2027 |
-| Tâches terminées | 21 sur 43 |
+| Tâches terminées | 22 sur 43 |
 | Tâches bloquées | 0 |
-| Dernière mise à jour | 20 décembre 2026 |
+| Dernière mise à jour | 21 décembre 2026 |
 
 Légende des statuts : **Not Started**, **In Progress**, **Completed**, **Blocked**. Priorités : **High**, **Medium**, **Low**.
 
@@ -70,7 +70,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 | T25 | Ingestion des alertes dans Bronze, sans doublon | Member 2 (Soulaiman) | Completed | Medium | T13, T23 |
 | T26 | DAG Airflow quotidien Bronze → Silver, idempotent | Member 2 (Soulaiman) | Completed | High | T14 |
 | T27 | Contrôle qualité bloquant (échec volontaire démontré) | Member 2 (Soulaiman) | Completed | High | T26 |
-| T28 | Silver → Gold : indicateurs par jour et ville, moyenne par carte ; publier un premier Gold | Member 2 (Soulaiman) | Not Started | High | T27 |
+| T28 | Silver → Gold : indicateurs par jour et ville, moyenne par carte ; publier un premier Gold | Member 2 (Soulaiman) | Completed | High | T27 |
 
 ### Phase 3 : service, mesure, évaluation
 
@@ -138,6 +138,7 @@ La partie de Soulaiman compte moins de points de grille que celle d'Achraf, mais
 | 6 déc. 2026 | Achraf | T04 | Après `docker kill broker3`, l'écriture `acks=all` échoue environ 30 s (le broker reste dans l'ISR jusqu'à `replica.lag.time.max.ms`), puis passe. Un message en timeout peut quand même avoir été écrit (doublon observé). | Producteur T11 : idempotence et `delivery.timeout.ms` long ; Bronze dédoublonne sur `tx_id`. |
 | 8 déc. 2026 | Soulaiman | T05 | L'image Airflow 3.4 est en Debian 13, qui ne fournit plus Java 17. | Java 21 dans les deux images (Spark 4.1 accepte 17 et 21). |
 | 8 déc. 2026 | Soulaiman | T05 | Avec le cache du catalogue Iceberg, une session Spark relisait une ancienne version d'une table (0 ligne au lieu de 5 juste après un `MERGE`). Risque pour la relecture de `gold.moyenne_carte` à chaque micro-batch. | `spark.sql.catalog.lakehouse.cache-enabled=false` dans `infra/conf/spark/spark-defaults.conf`. |
+| 21 déc. 2026 | Soulaiman | T27 | Le nettoyage de la démonstration supprimait les `tx_id` commençant par `T-dead` : 3 vraies transactions (hexadécimal aléatoire) ont été effacées de Bronze. Repéré en T28 (44 738 transactions au lieu de 44 740 le 17 déc.). | Lignes remises depuis le snapshot Iceberg d'avant la suppression ; le script supprime maintenant les 220 `tx_id` exacts du jour de démonstration et refuse un jour qui a de vraies données. Silver et Gold recalculés. |
 | 8 déc. 2026 | Soulaiman | T05 → T30 | Aucun connecteur Spark-Cassandra pour Spark 4 sur Maven Central (dernière version : 3.5.1, pour Spark 3.5). | Non inclus dans l'image. À trancher par Achraf en T30 : pilote Python `cassandra-driver` dans `foreachBatch` (conseillé), ou essai du connecteur 3.5.1. |
 
 ## Décisions prises
