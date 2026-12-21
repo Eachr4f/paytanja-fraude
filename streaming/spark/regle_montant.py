@@ -4,7 +4,8 @@ foreachBatch et le même checkpoint.
 
   docker compose exec spark spark-submit /opt/paytanja/streaming/spark/regle_montant.py
 Variables d'environnement : celles de lecture.py, plus
-  GOLD_CSV        faux Gold ; si absente, la table lakehouse.gold.moyenne_carte est lue
+  GOLD_CSV        faux Gold, pour tester sans Airflow ; si absente (cas normal), la table
+                  lakehouse.gold.moyenne_carte est lue. Le Gold utilisé est affiché au démarrage.
   CHECKPOINT_DIR  (/opt/paytanja-data/checkpoints/montant)
 Voir aussi publication.py (TOPIC_ALERTES).
 Ne lit jamais fraude_injectee. Les alertes sont publiées dans le topic `alertes`.
@@ -29,6 +30,17 @@ def lire_gold(spark: SparkSession):
     if chemin:
         return spark.read.csv(chemin, header=True, schema=SCHEMA_GOLD, enforceSchema=False)
     return spark.table(TABLE_GOLD) if spark.catalog.tableExists(TABLE_GOLD) else None
+
+
+def decrire_gold(gold) -> str:
+    """Une ligne qui dit quel Gold la règle utilise : à vérifier au démarrage."""
+    chemin = os.environ.get("GOLD_CSV")
+    if gold is None:
+        return f"ATTENTION : table {TABLE_GOLD} absente, aucune alerte montant anormal"
+    resume = gold.agg(F.count("*").alias("cartes"), F.max("date_calcul").alias("date")).first()
+    if chemin:
+        return f"ATTENTION : faux Gold utilisé (GOLD_CSV={chemin}), {resume.cartes} cartes"
+    return f"Gold utilisé : table {TABLE_GOLD}, {resume.cartes} cartes, calculée le {resume.date}"
 
 
 def alertes_montant(transactions: DataFrame, gold) -> DataFrame:
@@ -59,6 +71,8 @@ def traiter(lot: DataFrame, lot_id: int):
 
 def main():
     spark = SparkSession.builder.appName("paytanja-regle-montant").getOrCreate()
+    # Le Gold est relu à chaque micro-batch ; ce message montre la source dès le lancement.
+    print(decrire_gold(lire_gold(spark)), flush=True)
     (lire_transactions(spark).writeStream
      .foreachBatch(traiter)
      .option("checkpointLocation",

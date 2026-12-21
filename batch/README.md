@@ -41,17 +41,19 @@ Points à justifier dans ce README : rôle de chaque couche, clé de dédoublonn
 | `ingestion_bronze/ingestion_alertes.py` | Copie en continu le topic `alertes` dans Bronze, sans doublon sur `(tx_id, regle)` | T25 |
 | `tests/test_ingestion_alertes.py` | Alerte réémise, plusieurs règles par paiement, date illisible (entrepôt temporaire) | T25 |
 | `jobs/bronze_vers_silver.py` | Nettoie un jour de Bronze vers Silver et `silver.rejets` (idempotent) | T26 |
-| `dags/paytanja_quotidien.py` | DAG Airflow quotidien : Silver puis contrôle qualité | T26, T27 |
+| `dags/paytanja_quotidien.py` | DAG Airflow quotidien : Silver, contrôle qualité, Gold | T26, T27, T28 |
 | `tests/test_bronze_vers_silver.py` | Règles de rejet, retardataires, doublons, idempotence (entrepôt temporaire) | T26 |
 | `jobs/controle_qualite.py` | Contrôle qualité bloquant de Silver pour un jour | T27 |
 | `tests/test_controle_qualite.py` | Un jour propre passe, chaque défaut fait échouer (entrepôt temporaire) | T27 |
 | `tests/demo_echec_qualite.py` | Démonstration : injecte des lignes fausses dans Bronze, puis les retire | T27 |
+| `jobs/silver_vers_gold.py` | Calcule les indicateurs du jour et la moyenne par carte (Gold) | T28 |
+| `tests/test_silver_vers_gold.py` | Indicateurs, moyenne, fenêtre, exclusion des fraudes, relance (entrepôt temporaire) | T28 |
 | `tests/verifier_bronze.py` | Compare Bronze à Kafka (`transactions` ou `alertes`) : doublons et messages manquants | T14, T15, T25 |
 | `tests/test_redemarrage.py` | Tue le job 6 fois en plein micro-batch, le relance et contrôle Bronze | T15 |
 
 ## Fichiers qui seront ajoutés
 
-L'étape Silver → Gold du DAG, la requête d'évaluation, ainsi que, dans ce README, les sections « Résultats de l'évaluation » (tableau par règle) et « Limites ».
+La requête d'évaluation, ainsi que, dans ce README, les sections « Résultats de l'évaluation » (tableau par règle) et « Limites ».
 
 ## Conventions
 
@@ -186,7 +188,7 @@ flowchart LR
     B -->|chaque nuit, T26| J[bronze_vers_silver.py<br/>jour J]
     J -->|lignes valides| S[(silver.transactions<br/>partition J)]
     J -->|lignes refusées + raison| R[(silver.rejets<br/>partition J)]
-    S -.->|contrôle T27 puis T28| G[(gold.*)]
+    S -.->|contrôle T27 puis Gold T28| G[(gold.*)]
 ```
 
 ```bash
@@ -267,7 +269,7 @@ Limites :
 
 ## Contrôle qualité bloquant (T27)
 
-La tâche `controle_qualite` s'exécute après `bronze_vers_silver`. Elle relit Silver pour le jour traité et **échoue si un seul contrôle n'est pas respecté**. Airflow ne lance alors pas les tâches suivantes : Gold (T28) n'est pas recalculé et garde la version de la veille. Mieux vaut aucun Gold qu'un Gold faux.
+La tâche `controle_qualite` s'exécute après `bronze_vers_silver`. Elle relit Silver pour le jour traité et **échoue si un seul contrôle n'est pas respecté**. Airflow ne lance alors pas `silver_vers_gold` (marquée `upstream_failed`) : Gold n'est pas recalculé et garde la version de la veille. Mieux vaut aucun Gold qu'un Gold faux.
 
 ```mermaid
 flowchart LR
@@ -341,6 +343,75 @@ Le même jour, le DAG lancé pour le 19 décembre (36 475 lignes, 0 rejet) a ré
 **Pourquoi un taux de rejet et pas un montant négatif dans Silver ?** Le nettoyage (T26) met déjà les montants négatifs dans `silver.rejets` : un seul montant négatif n'atteint jamais Silver. La démonstration réaliste est donc une source qui envoie beaucoup de lignes fausses. Le cas d'un montant négatif arrivé jusqu'à Silver (erreur dans le nettoyage) est couvert par le test `test_montant_negatif`.
 
 Limite : quand le contrôle échoue, Silver contient déjà le jour, avec les données suspectes. Seul Gold est protégé. Après correction de la source, relancer le DAG pour ce jour.
+
+## Silver → Gold (T28)
+
+La tâche `silver_vers_gold` est la dernière du DAG. Elle ne s'exécute que si le contrôle qualité a réussi. Elle produit les deux tables Gold à partir de Silver.
+
+```mermaid
+flowchart LR
+    S[(silver.transactions)] --> J[silver_vers_gold.py<br/>jour J]
+    A[(bronze.alertes)] -->|jointure sur tx_id| J
+    J -->|partition J remplacée| K[(gold.kpi_jour_ville)]
+    J -->|table remplacée en entier| M[(gold.moyenne_carte)]
+    M -->|relue à chaque micro-batch| R[règle montant anormal<br/>streaming, Achraf]
+    style M fill:#fff3cd,stroke:#b7950b
+```
+
+```bash
+cd infra
+docker compose exec airflow airflow dags trigger paytanja_quotidien --conf '{"jour": "2026-12-19"}'   # les 3 tâches
+docker compose exec spark spark-submit /opt/paytanja/batch/jobs/silver_vers_gold.py --jour 2026-12-19  # Gold seul
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_silver_vers_gold.py              # 10 tests, OK
+```
+
+### `gold.kpi_jour_ville` : les indicateurs du service des risques
+
+Une ligne par jour et par ville : nombre de transactions, montant total et nombre d'alertes de chaque règle.
+
+- **Chaque alerte est rattachée à sa transaction** par `tx_id` : elle compte dans la ville et le jour du paiement, pas dans ceux de l'alerte. Une alerte dont la transaction n'est pas dans Silver (rejetée) n'est pas comptée.
+- **Une alerte par couple `(tx_id, regle)`**, comme le demande le contrat des alertes.
+- **Seule la partition du jour J est remplacée**, comme pour Silver : relancer un jour donne le même résultat et ne touche pas les autres jours.
+
+### `gold.moyenne_carte` : la table lue par la partie temps réel
+
+Une ligne par carte, au format de [`contrats/gold_moyenne_carte.md`](../contrats/gold_moyenne_carte.md).
+
+| Choix | Pourquoi |
+| --- | --- |
+| Fenêtre des **30 jours** qui finissent à J | Suit les habitudes récentes de la carte, sans dépendre d'un seul jour |
+| Transactions signalées **« montant anormal » exclues** | Une fraude de 50 000 MAD gonflerait la moyenne, et la fraude suivante passerait sous le seuil |
+| Les **autres alertes gardées** (rafale, commerçant) | Ce sont des paiements au montant normal : les retirer fausserait la moyenne |
+| **`fraude_injectee` jamais lu** | C'est la réponse attendue, réservée à l'évaluation : s'en servir serait tricher |
+| **Table remplacée en entier, en un seul snapshot** (`overwrite(True)`) | La règle temps réel voit l'ancienne version complète ou la nouvelle, jamais un mélange ; une carte sans transaction depuis 30 jours disparaît |
+| **Un jour ancien ne remplace pas une moyenne plus récente** | Relancer le 16 après le 19 recalcule les indicateurs du 16, mais garde la moyenne du 19 (le job l'affiche : « inchangée ») |
+
+Carte absente de la table : la règle ne déclenche **aucune alerte** (contrat). C'est le cas d'une carte nouvelle : faux négatif connu, discuté dans l'évaluation.
+
+### Résultats du 21 déc. 2026
+
+DAG lancé pour les 16, 17 et 19 décembre : les 3 tâches réussissent.
+
+| Jour | Transactions (KPI) | Montant total (MAD) | Alertes montant | Rafale | Commerçant |
+| --- | --- | --- | --- | --- | --- |
+| 16 déc. | 32 667 | 10 982 487,89 | 0 | 0 | 0 |
+| 17 déc. | 44 740 | 15 026 573,05 | 0 | 0 | 0 |
+| 19 déc. | 36 475 | 12 221 884,31 | 39 | 184 | 1 086 |
+
+Les indicateurs comptent exactement les lignes de Silver. Les 16 et 17, aucune alerte : les règles temps réel n'ont tourné que le 19 au soir (alertes entre 23:25 et 23:38 UTC).
+
+`gold.moyenne_carte`, calculée au 19 décembre : **500 cartes**, moyennes de 105,68 à 583,60 MAD (334,20 en moyenne), de 214 à 250 transactions par carte. Les 39 transactions signalées « montant anormal » sont exclues.
+
+**Le premier vrai Gold remplace le faux.** Vérifié avec la vraie règle d'Achraf (`regle_montant.py`), lancée **sans `GOLD_CSV`** sur des topics de test (supprimés ensuite, pour ne pas polluer Bronze ni Cassandra). Pour une carte de moyenne 533,83 MAD, le seuil est de 5 338,34 :
+
+| Transaction | Montant | Attendu | Obtenu |
+| --- | --- | --- | --- |
+| carte connue | 5 343,34 | alerte | alerte |
+| carte connue | 5 338,34 (égalité) | pas d'alerte | pas d'alerte |
+| carte connue | 4 804,51 | pas d'alerte | pas d'alerte |
+| carte absente de Gold | 99 999 | pas d'alerte | pas d'alerte |
+
+**Le contrôle qualité protège Gold.** Avec la démonstration de T27 (1er décembre) : `controle_qualite` en échec, `silver_vers_gold` en **`upstream_failed`** (non lancée). Les snapshots des deux tables Gold sont restés les mêmes, et aucune ligne du 1er décembre n'y est apparue.
 
 ## Choix justifiés (tables et Bronze)
 

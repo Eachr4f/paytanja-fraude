@@ -8,8 +8,8 @@ le taux de rejet (9 %) dépasse le seuil de 5 % et le DAG s'arrête à controle_
   # Airflow : Trigger du DAG paytanja_quotidien avec jour = 2026-12-01 -> controle_qualite en échec
   docker compose exec spark spark-submit /opt/paytanja/batch/tests/demo_echec_qualite.py --nettoyer
 
-Les lignes de démonstration ont un tx_id commençant par T-dead : --nettoyer les retire de Bronze
-et vide le jour dans Silver.
+--nettoyer retire de Bronze exactement les 220 tx_id créés (T-dead00000000 à T-dead000000db), arrivés
+le jour de démonstration, puis vide ce jour dans Silver. Le script refuse un jour qui a de vraies données.
 """
 import argparse
 from datetime import date, datetime, timedelta
@@ -28,8 +28,15 @@ def main():
     spark = SparkSession.builder.appName("paytanja-demo-qualite").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
     debut = datetime.combine(args.jour, datetime.min.time())
+    ids = [f"T-dead{i:08x}" for i in range(VALIDES + NEGATIFS)]
+    # Filtre exact : un vrai tx_id peut aussi commencer par « dead » (hexadécimal).
+    demo = f"tx_id IN ({', '.join(repr(i) for i in ids)}) AND to_date(ingested_at) = DATE '{args.jour}'"
+    reelles = spark.sql(f"SELECT count(*) FROM {BRONZE} WHERE to_date(ingested_at) = DATE '{args.jour}' "
+                        f"AND NOT ({demo})").first()[0]
+    if reelles:
+        raise SystemExit(f"{args.jour} contient {reelles} vraies transactions : choisir un jour sans données.")
     if args.nettoyer:
-        spark.sql(f"DELETE FROM {BRONZE} WHERE tx_id LIKE 'T-dead%' AND ingested_at >= TIMESTAMP '{debut}'")
+        spark.sql(f"DELETE FROM {BRONZE} WHERE {demo}")
         for table in (SILVER, REJETS):
             spark.sql(f"DELETE FROM {table} WHERE jour = DATE '{args.jour}'")
         print(f"Lignes de démonstration du {args.jour} retirées de Bronze et de Silver.")
@@ -37,7 +44,7 @@ def main():
         lignes = []
         for i in range(VALIDES + NEGATIFS):
             moment = debut + timedelta(hours=10, seconds=i)
-            lignes.append((f"T-dead{i:08x}", f"{i % 50:016x}", -25.0 if i >= VALIDES else 300.0, "Tanger",
+            lignes.append((ids[i], f"{i % 50:016x}", -25.0 if i >= VALIDES else 300.0, "Tanger",
                            f"M-{i % 100 + 1:03d}", moment.isoformat(timespec="milliseconds") + "Z",
                            "aucune", moment + timedelta(seconds=1)))
         spark.createDataFrame(lignes, spark.table(BRONZE).schema).writeTo(BRONZE).append()

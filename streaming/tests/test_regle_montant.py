@@ -12,7 +12,9 @@ except ImportError:
     raise unittest.SkipTest("PySpark absent : lancer ce test dans le conteneur spark")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "spark"))
-from regle_montant import SCHEMA_GOLD, alertes_montant  # noqa: E402
+import os  # noqa: E402
+
+from regle_montant import SCHEMA_GOLD, alertes_montant, decrire_gold  # noqa: E402
 
 
 class TestRegleMontant(unittest.TestCase):
@@ -49,6 +51,16 @@ class TestRegleMontant(unittest.TestCase):
         for gold in (vide, None):
             self.assertEqual(self.alertes([("a", "c42", 1e6)], gold), [])
 
+
+    def test_source_affichee(self):
+        os.environ.pop("GOLD_CSV", None)
+        self.assertIn("Gold utilisé : table lakehouse.gold.moyenne_carte, 1 cartes", decrire_gold(self.gold))
+        self.assertIn("ATTENTION : table", decrire_gold(None))
+        os.environ["GOLD_CSV"] = "/x/faux.csv"
+        try:
+            self.assertIn("ATTENTION : faux Gold utilisé (GOLD_CSV=/x/faux.csv)", decrire_gold(self.gold))
+        finally:
+            del os.environ["GOLD_CSV"]
 
 if __name__ == "__main__":
     unittest.main()
