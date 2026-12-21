@@ -41,14 +41,17 @@ Points à justifier dans ce README : rôle de chaque couche, clé de dédoublonn
 | `ingestion_bronze/ingestion_alertes.py` | Copie en continu le topic `alertes` dans Bronze, sans doublon sur `(tx_id, regle)` | T25 |
 | `tests/test_ingestion_alertes.py` | Alerte réémise, plusieurs règles par paiement, date illisible (entrepôt temporaire) | T25 |
 | `jobs/bronze_vers_silver.py` | Nettoie un jour de Bronze vers Silver et `silver.rejets` (idempotent) | T26 |
-| `dags/paytanja_quotidien.py` | DAG Airflow quotidien | T26 |
+| `dags/paytanja_quotidien.py` | DAG Airflow quotidien : Silver puis contrôle qualité | T26, T27 |
 | `tests/test_bronze_vers_silver.py` | Règles de rejet, retardataires, doublons, idempotence (entrepôt temporaire) | T26 |
+| `jobs/controle_qualite.py` | Contrôle qualité bloquant de Silver pour un jour | T27 |
+| `tests/test_controle_qualite.py` | Un jour propre passe, chaque défaut fait échouer (entrepôt temporaire) | T27 |
+| `tests/demo_echec_qualite.py` | Démonstration : injecte des lignes fausses dans Bronze, puis les retire | T27 |
 | `tests/verifier_bronze.py` | Compare Bronze à Kafka (`transactions` ou `alertes`) : doublons et messages manquants | T14, T15, T25 |
 | `tests/test_redemarrage.py` | Tue le job 6 fois en plein micro-batch, le relance et contrôle Bronze | T15 |
 
 ## Fichiers qui seront ajoutés
 
-Le contrôle qualité et l'étape Silver → Gold du DAG, la requête d'évaluation, ainsi que, dans ce README, les sections « Résultats de l'évaluation » (tableau par règle) et « Limites ».
+L'étape Silver → Gold du DAG, la requête d'évaluation, ainsi que, dans ce README, les sections « Résultats de l'évaluation » (tableau par règle) et « Limites ».
 
 ## Conventions
 
@@ -183,7 +186,7 @@ flowchart LR
     B -->|chaque nuit, T26| J[bronze_vers_silver.py<br/>jour J]
     J -->|lignes valides| S[(silver.transactions<br/>partition J)]
     J -->|lignes refusées + raison| R[(silver.rejets<br/>partition J)]
-    S -.->|T27 puis T28| G[(gold.*)]
+    S -.->|contrôle T27 puis T28| G[(gold.*)]
 ```
 
 ```bash
@@ -261,6 +264,83 @@ Limites :
 
 - Les deux tables sont écrites l'une après l'autre : si le job s'arrête entre les deux, Silver est à jour mais pas les rejets. La relance du jour remet tout en ordre.
 - Une ligne qui arrive après le traitement de son jour n'entre dans Silver qu'à la prochaine relance de ce jour.
+
+## Contrôle qualité bloquant (T27)
+
+La tâche `controle_qualite` s'exécute après `bronze_vers_silver`. Elle relit Silver pour le jour traité et **échoue si un seul contrôle n'est pas respecté**. Airflow ne lance alors pas les tâches suivantes : Gold (T28) n'est pas recalculé et garde la version de la veille. Mieux vaut aucun Gold qu'un Gold faux.
+
+```mermaid
+flowchart LR
+    S[bronze_vers_silver] --> Q{controle_qualite}
+    Q -->|tous les contrôles OK| G[silver_vers_gold<br/>T28]
+    Q -->|un contrôle échoue| X[Arrêt du DAG<br/>Gold inchangé]
+    style X fill:#f8d7da,stroke:#c0392b
+    style G fill:#d4edda,stroke:#27ae60
+```
+
+```bash
+cd infra
+docker compose exec spark spark-submit /opt/paytanja/batch/jobs/controle_qualite.py --jour 2026-12-19   # « CONTROLE QUALITE REUSSI »
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_controle_qualite.py               # 10 tests, OK
+```
+
+### Les contrôles
+
+| Contrôle | Seuil | Ce qu'il détecte |
+| --- | --- | --- |
+| Silver du jour non vide | > 0 ligne | Producteur ou ingestion arrêtés toute la journée |
+| `tx_id` en double | 0 | Dédoublonnage défaillant |
+| Champ obligatoire nul | 0 | Ligne incomplète passée dans Silver |
+| Montant ≤ 0 | 0 | Montant invalide passé dans Silver |
+| Ville inconnue | 0 | Ville hors des 6 du contrat |
+| Date hors du jour traité | 0 | Erreur de partitionnement |
+| `fraude_injectee` hors contrat | 0 | Valeur inconnue, qui fausserait l'évaluation |
+| Taux de rejet | ≤ 5 % | Source en panne : trop de lignes refusées par le nettoyage |
+
+- **Les contrôles ne réutilisent pas le code du nettoyage.** Ils relisent Silver avec leurs propres règles : si `bronze_vers_silver.py` laisse passer une ligne fausse, le contrôle la voit. Les sept premiers contrôles vérifient donc que le nettoyage a bien fait son travail ; le taux de rejet vérifie que la source est saine.
+- **Le seuil de 5 %.** Quelques rejets sont normaux (une ligne mal formée de temps en temps). Au-delà, c'est le signe d'une panne en amont (producteur modifié, contrat non respecté) : publier des indicateurs calculés sur 90 % des données induirait le service des risques en erreur.
+- **Pas de relance automatique** (`retries=0`) : des données fausses le restent, relancer ne servirait à rien.
+- **Code de sortie 1** en cas d'échec. Le code 99 marquerait la tâche « sautée » au lieu d'« échouée ».
+- **Un jour sans données échoue.** Si le producteur n'a pas tourné la veille, le lancement automatique de 01:00 est en échec : il n'y a rien de fiable à publier.
+
+### Démonstration de l'échec volontaire
+
+```mermaid
+sequenceDiagram
+    participant D as demo_echec_qualite.py
+    participant B as Bronze
+    participant A as Airflow
+    participant S as Silver
+    D->>B: 200 paiements valides + 20 montants négatifs (1er déc.)
+    A->>S: bronze_vers_silver : 200 valides, 20 rejets
+    A->>A: controle_qualite : taux de rejet 9,09 % > 5 %
+    Note over A: Tâche en échec, la suite du DAG n'est pas lancée
+    D->>B: --nettoyer : lignes de démonstration retirées
+```
+
+```bash
+cd infra
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/demo_echec_qualite.py              # injecte dans Bronze
+docker compose exec airflow airflow dags trigger paytanja_quotidien --conf '{"jour": "2026-12-01"}'   # ou Trigger dans l'interface
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/demo_echec_qualite.py --nettoyer   # remet en état
+```
+
+Résultat du 20 déc. 2026, dans le journal de la tâche :
+
+```text
+Contrôle qualité du 2026-12-01 : 200 lignes dans Silver, 20 rejets
+  [OK] Silver du jour non vide : 200 (seuil > 0)
+  [OK] Montants <= 0 : 0 (seuil 0)
+  ...
+  [ECHEC] Taux de rejet : 9.09% (seuil <= 5%)
+CONTROLE QUALITE ECHOUE : Taux de rejet
+```
+
+Le même jour, le DAG lancé pour le 19 décembre (36 475 lignes, 0 rejet) a réussi ses deux tâches.
+
+**Pourquoi un taux de rejet et pas un montant négatif dans Silver ?** Le nettoyage (T26) met déjà les montants négatifs dans `silver.rejets` : un seul montant négatif n'atteint jamais Silver. La démonstration réaliste est donc une source qui envoie beaucoup de lignes fausses. Le cas d'un montant négatif arrivé jusqu'à Silver (erreur dans le nettoyage) est couvert par le test `test_montant_negatif`.
+
+Limite : quand le contrôle échoue, Silver contient déjà le jour, avec les données suspectes. Seul Gold est protégé. Après correction de la source, relancer le DAG pour ce jour.
 
 ## Choix justifiés (tables et Bronze)
 
