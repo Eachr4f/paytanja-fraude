@@ -5,8 +5,9 @@
 Produit deux tables :
 - gold.kpi_jour_ville : par ville, nombre et montant des transactions du jour J, et nombre d'alertes
   par règle. Seule la partition du jour J est remplacée.
-- gold.moyenne_carte (contrats/gold_moyenne_carte.md) : montant moyen de chaque carte sur les 30 jours
-  qui finissent à J, sans les transactions signalées « montant anormal ». Table remplacée en entier,
+- gold.moyenne_carte (contrats/gold_moyenne_carte.md) : montant habituel de chaque carte, la MÉDIANE de
+  ses montants sur les 30 jours qui finissent à J, sans les transactions signalées « montant anormal »
+  (colonne moyenne_montant, nom gardé pour le contrat). Table remplacée en entier,
   en une opération : la règle temps réel voit l'ancienne version ou la nouvelle, jamais un mélange.
 
 fraude_injectee n'est jamais lu : c'est la réponse attendue, réservée à l'évaluation.
@@ -47,11 +48,14 @@ def kpi_jour_ville(spark: SparkSession, jour: date) -> DataFrame:
 def moyenne_carte(spark: SparkSession, jour: date) -> DataFrame:
     debut = jour - timedelta(days=FENETRE_JOURS - 1)
     tx = spark.table(SILVER).where(F.col("jour").between(F.lit(debut), F.lit(jour)))
-    # Une fraude ne doit pas gonfler la moyenne de sa carte : sinon la fraude suivante passerait.
+    # Une fraude ne doit pas gonfler la référence de sa carte : sinon la fraude suivante passerait.
+    # 1. Les fraudes signalées sont exclues. 2. Les fraudes NON signalées (règles arrêtées, alerte
+    # perdue) restent : la médiane les ignore presque, alors qu'une seule fraude à x15 sur 30
+    # paiements gonfle la moyenne d'environ 50 %. fraude_injectee n'est jamais lu.
     fraudes = alertes_depuis(spark, debut).where(F.col("regle") == "montant_anormal").select("tx_id")
     return (tx.join(fraudes, "tx_id", "left_anti")
             .groupBy("carte_id")
-            .agg(F.avg("montant").alias("moyenne_montant"), F.count("*").alias("nb_transactions"))
+            .agg(F.median("montant").alias("moyenne_montant"), F.count("*").alias("nb_transactions"))
             .withColumn("date_calcul", F.lit(jour)))
 
 

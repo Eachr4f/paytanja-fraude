@@ -15,9 +15,9 @@ Mis à jour par chaque membre dans la même pull request que son travail.
 | --- | --- |
 | Phase en cours | Phase 2 : règles et batch |
 | Date de rendu | 10 janvier 2027 |
-| Tâches terminées | 22 sur 43 |
+| Tâches terminées | 24 sur 43 |
 | Tâches bloquées | 0 |
-| Dernière mise à jour | 21 décembre 2026 |
+| Dernière mise à jour | 22 décembre 2026 |
 
 Légende des statuts : **Not Started**, **In Progress**, **Completed**, **Blocked**. Priorités : **High**, **Medium**, **Low**.
 
@@ -80,8 +80,8 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 | T31 | Justifier la réplication et les niveaux de cohérence (TP et production) | Member 1 (Achraf) | Not Started | Medium | T30 |
 | T32 | Test de redémarrage de bout en bout (sans perte ni doublon) | Member 1 (Achraf) | Not Started | High | T23, T30, T15 |
 | T33 | Mesure de la latence des alertes | Member 1 (Achraf) | Not Started | High | T23 |
-| T34 | Évaluation : précision et rappel de chaque règle | Member 2 (Soulaiman) | Not Started | High | T25, T28 |
-| T35 | Analyse critique de l'évaluation (10 lignes) | Member 2 (Soulaiman) | Not Started | Medium | T34 |
+| T34 | Évaluation : précision et rappel de chaque règle | Member 2 (Soulaiman) | Completed | High | T25, T28 |
+| T35 | Analyse critique de l'évaluation (10 lignes) | Member 2 (Soulaiman) | Completed | Medium | T34 |
 | T36 | Tableau de bord temps réel des alertes *(bonus)* | Member 2 (Soulaiman) | Not Started | Medium | T23 |
 
 ### Phase 4 : intégration et documentation
@@ -139,6 +139,9 @@ La partie de Soulaiman compte moins de points de grille que celle d'Achraf, mais
 | 8 déc. 2026 | Soulaiman | T05 | L'image Airflow 3.4 est en Debian 13, qui ne fournit plus Java 17. | Java 21 dans les deux images (Spark 4.1 accepte 17 et 21). |
 | 8 déc. 2026 | Soulaiman | T05 | Avec le cache du catalogue Iceberg, une session Spark relisait une ancienne version d'une table (0 ligne au lieu de 5 juste après un `MERGE`). Risque pour la relecture de `gold.moyenne_carte` à chaque micro-batch. | `spark.sql.catalog.lakehouse.cache-enabled=false` dans `infra/conf/spark/spark-defaults.conf`. |
 | 21 déc. 2026 | Soulaiman | T27 | Le nettoyage de la démonstration supprimait les `tx_id` commençant par `T-dead` : 3 vraies transactions (hexadécimal aléatoire) ont été effacées de Bronze. Repéré en T28 (44 738 transactions au lieu de 44 740 le 17 déc.). | Lignes remises depuis le snapshot Iceberg d'avant la suppression ; le script supprime maintenant les 220 `tx_id` exacts du jour de démonstration et refuse un jour qui a de vraies données. Silver et Gold recalculés. |
+| 22 déc. 2026 | Soulaiman | T34 | Au redémarrage, l'ingestion des alertes a rattrapé 126 alertes émises le 19 déc. en fin de soirée, jusqu'à 23:39:47 (2 montant, 19 rafale, 105 commerçant), jamais ingérées ce soir-là. `gold.kpi_jour_ville` et `gold.moyenne_carte` du 19 ne les comptent pas encore. | Bronze est complet (vérifié contre Kafka). Après T34 et T35, `silver_vers_gold` relancé pour le 19 déc. (en même temps que le passage à la médiane) : les KPI du 19 comptent maintenant 41, 203 et 1 191 alertes. |
+| 22 déc. 2026 | Soulaiman | T34 → Achraf | La mesure de T34 a lancé les règles avec des checkpoints temporaires (`CHECKPOINT_DIR`, supprimés depuis). Les checkpoints habituels `montant` et `rafale` sont restés au 19 déc. : au prochain lancement normal, les règles rejoueront les 73 002 transactions du 22 déc. et réémettront des alertes (dédoublonnées dans Bronze). | À Achraf : lancer avec des checkpoints vides (comme pour la mesure de latence), ou accepter ce rattrapage. |
+| 22 déc. 2026 | Soulaiman | T34 → T35 | Résultats à discuter avec Achraf : la règle rafale met son alerte sur la dernière transaction de la fenêtre, donc aussi sur les paiements honnêtes qui suivent une rafale (285 des 288 faux positifs) ; la règle commerçant a une précision de 4,4 % (tout paiement chez un commerçant surveillé). | Constats pour l'analyse critique (T35). Détails dans `batch/README.md`. |
 | 8 déc. 2026 | Soulaiman | T05 → T30 | Aucun connecteur Spark-Cassandra pour Spark 4 sur Maven Central (dernière version : 3.5.1, pour Spark 3.5). | Non inclus dans l'image. À trancher par Achraf en T30 : pilote Python `cassandra-driver` dans `foreachBatch` (conseillé), ou essai du connecteur 3.5.1. |
 
 ## Décisions prises
@@ -148,3 +151,6 @@ La partie de Soulaiman compte moins de points de grille que celle d'Achraf, mais
 | 6 déc. 2026 | `fraude_injectee` est une chaîne (`aucune`, `montant_anormal`, `rafale`, `commercant_risque`, `voyage_impossible`) ; horodatage ISO 8601 UTC avec ms et `Z` ; `carte_id` pseudonymisé (HMAC, 16 hex) ; `tx_id` = `T-` + 12 hex ; 6 villes : Tanger, Casablanca, Rabat, Marrakech, Agadir, Fes ; `alertes` avec `min.insync.replicas=2` | Achraf, validée par Soulaiman le 8 déc. 2026 (PR T02) |
 | 8 déc. 2026 | Contrat Gold `moyenne_carte` : une ligne par carte (`carte_id`, `moyenne_montant`, `nb_transactions`, `date_calcul`), table remplacée en entier chaque nuit, relue à chaque micro-batch ; carte sans moyenne = aucune alerte ; seuil strict `montant > 10 × moyenne_montant` ; faux Gold en CSV | Soulaiman, à valider par Achraf (T03) |
 | 8 déc. 2026 | T05/T06 : Spark 4.1.4 + Iceberg 1.12.0 + connecteur Kafka intégrés aux images ; jobs en PySpark ; catalogue Iceberg `lakehouse` de type Hadoop sur un volume partagé, catalogue par défaut, sans cache ; Airflow 3.4 en `standalone` qui lance `spark-submit` ; profils `spark` et `airflow` ; tableau de bord en Streamlit | Soulaiman, à valider par Achraf (T05, T06) |
+| 22 déc. 2026 | T34 : évaluation sur une période où les règles tournaient (pas une journée), précision stricte (règle = type de fraude) et précision « large » en complément, rappel de la rafale par transaction et par incident (écart de 30 s), résultats dans `gold.evaluation`, hors DAG nocturne | Soulaiman |
+| 22 déc. 2026 | T35 : effet des seuils mesuré en recalculant la condition des règles sur Silver (`effet_seuils.py`, lecture seule) ; seuils actuels (×10, 5 transactions) jugés justes ; propositions à Achraf : une alerte rafale par carte et par incident, règle commerçant en signal de contexte plutôt qu'en alerte seule | Soulaiman, propositions à discuter avec Achraf |
+| 22 déc. 2026 | `gold.moyenne_carte` : `moyenne_montant` contient la médiane des montants retenus (nom de colonne et règle ×10 inchangés), contre les fraudes non signalées qui gonflaient la moyenne (constat T34) ; contrat mis à jour | Soulaiman et Achraf |
