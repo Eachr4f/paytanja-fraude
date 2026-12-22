@@ -1,6 +1,6 @@
 # Contrat : table Gold « moyenne par carte »
 
-Table Iceberg qui donne, pour chaque carte, son montant moyen habituel. Elle est lue par la règle « montant anormal » : c'est le seul lien entre la partie batch et la partie temps réel.
+Table Iceberg qui donne, pour chaque carte, son montant habituel (la médiane de ses montants). Elle est lue par la règle « montant anormal » : c'est le seul lien entre la partie batch et la partie temps réel.
 
 - **Table** : `gold.moyenne_carte` (catalogue Iceberg du projet ; le nom du catalogue, par exemple `lakehouse`, est confirmé en T06 et ne change pas ce contrat)
 - **Format** : Iceberg 1.12, non partitionnée (une ligne par carte, environ 500 lignes)
@@ -12,7 +12,7 @@ Table Iceberg qui donne, pour chaque carte, son montant moyen habituel. Elle est
 | Champ | Type | Obligatoire | Description |
 | --- | --- | --- | --- |
 | `carte_id` | string | oui | Pseudonyme de la carte, **identique** à `transaction.carte_id` (16 caractères hexadécimaux). Clé unique de la table : une seule ligne par carte. |
-| `moyenne_montant` | double | oui | Montant moyen des transactions retenues de la carte, en MAD. Strictement positif, jamais nul. |
+| `moyenne_montant` | double | oui | Montant habituel de la carte, en MAD : la **médiane** des montants des transactions retenues (nom de colonne gardé depuis la première version, décision du 22 déc. 2026). Strictement positif, jamais nul. |
 | `nb_transactions` | bigint | oui | Nombre de transactions ayant servi au calcul (au moins 1). Informatif : la règle de base ne l'utilise pas, mais il sert à l'analyse critique (moyennes calculées sur trop peu de transactions). |
 | `date_calcul` | date | oui | Date logique du DAG (`{{ ds }}`) qui a produit la table. Identique sur toutes les lignes d'une même version. |
 
@@ -40,7 +40,8 @@ Le format ci-dessus est le contrat. Le mode de calcul est décrit ici pour infor
 
 - **Source** : Silver, transactions valides uniquement.
 - **Fenêtre** : les 30 derniers jours jusqu'à `date_calcul` inclus.
-- **Exclusion** : les transactions ayant déclenché une alerte `montant_anormal` sont exclues, pour qu'une fraude ne gonfle pas la moyenne de la carte.
+- **Statistique** : la médiane, pas la moyenne. Une fraude qui n'a pas été signalée (règles arrêtées, alerte perdue) reste dans l'historique : elle gonfle une moyenne (une fraude à 15 fois sur 30 paiements : environ +50 %) mais ne déplace presque pas une médiane. Constat de l'évaluation T34 : une fraude manquée à cause d'une moyenne gonflée par deux fraudes non signalées.
+- **Exclusion** : les transactions ayant déclenché une alerte `montant_anormal` sont exclues, pour qu'une fraude ne gonfle pas le montant habituel de la carte.
 - **Interdit** : utiliser `fraude_injectee`, que ce soit pour filtrer ou pour calculer (règle d'or du projet).
 
 ## Mise à jour et lecture

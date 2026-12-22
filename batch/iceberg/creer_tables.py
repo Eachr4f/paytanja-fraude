@@ -10,7 +10,7 @@ from pyspark.sql import SparkSession
 
 DDL = Path(__file__).resolve().parent / "tables.sql"
 TABLES = ("bronze.transactions", "bronze.alertes", "silver.transactions", "silver.rejets",
-          "gold.kpi_jour_ville", "gold.moyenne_carte")
+          "gold.kpi_jour_ville", "gold.moyenne_carte", "gold.evaluation")
 
 
 def instructions(sql: str) -> list:

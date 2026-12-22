@@ -98,3 +98,23 @@ CREATE TABLE IF NOT EXISTS lakehouse.gold.moyenne_carte (
   nb_transactions bigint NOT NULL,
   date_calcul     date   NOT NULL
 ) USING iceberg;
+
+-- Évaluation des règles (T34) : une ligne par règle et par période évaluée.
+-- precision, rappel : null quand le dénominateur vaut 0 (aucune alerte, aucune fraude).
+-- nb_incidents, incidents_detectes, rappel_incident : rafale seulement (rappel par incident).
+CREATE TABLE IF NOT EXISTS lakehouse.gold.evaluation (
+  debut              timestamp NOT NULL,
+  fin                timestamp NOT NULL,
+  regle              string    NOT NULL,
+  nb_alertes         bigint    NOT NULL,
+  vrais_positifs     bigint    NOT NULL,
+  faux_positifs      bigint    NOT NULL,
+  faux_negatifs      bigint    NOT NULL,
+  precision          double,
+  rappel             double,
+  precision_large    double,
+  nb_incidents       bigint,
+  incidents_detectes bigint,
+  rappel_incident    double,
+  calcule_le         timestamp NOT NULL
+) USING iceberg;

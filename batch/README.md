@@ -33,7 +33,7 @@ Points à justifier dans ce README : rôle de chaque couche, clé de dédoublonn
 
 | Fichier | Rôle | Tâche |
 | --- | --- | --- |
-| `iceberg/tables.sql` | Définition des 6 tables | T13 |
+| `iceberg/tables.sql` | Définition des 7 tables | T13, T34 |
 | `iceberg/creer_tables.py` | Crée les tables et affiche leur contenu (relançable sans perte) | T13 |
 | `tests/test_tables.py` | Colonnes conformes aux contrats, partitions, relance, `MERGE` (entrepôt temporaire) | T13 |
 | `ingestion_bronze/ingestion_transactions.py` | Copie en continu le topic `transactions` dans Bronze, sans doublon | T14 |
@@ -50,10 +50,14 @@ Points à justifier dans ce README : rôle de chaque couche, clé de dédoublonn
 | `tests/test_silver_vers_gold.py` | Indicateurs, moyenne, fenêtre, exclusion des fraudes, relance (entrepôt temporaire) | T28 |
 | `tests/verifier_bronze.py` | Compare Bronze à Kafka (`transactions` ou `alertes`) : doublons et messages manquants | T14, T15, T25 |
 | `tests/test_redemarrage.py` | Tue le job 6 fois en plein micro-batch, le relance et contrôle Bronze | T15 |
+| `evaluation/evaluation.py` | Précision et rappel de chaque règle sur une période, écrits dans `gold.evaluation` | T34 |
+| `tests/test_evaluation.py` | VP, FP, FN, division par zéro, rafale par incident, période, relance (entrepôt temporaire) | T34 |
+| `evaluation/effet_seuils.py` | Recalcule les deux règles obligatoires avec d'autres seuils, sur la même période (lecture seule) | T35 |
+| `tests/test_effet_seuils.py` | Montant et rafale par seuil, fausse alerte sur carte calme (entrepôt temporaire) | T35 |
 
 ## Fichiers qui seront ajoutés
 
-La requête d'évaluation, ainsi que, dans ce README, les sections « Résultats de l'évaluation » (tableau par règle) et « Limites ».
+La section « Limites » d'ensemble (T43).
 
 ## Conventions
 
@@ -81,7 +85,7 @@ Tant que les alertes de la partie temps réel n'existent pas, tester avec des al
 ```bash
 cd infra
 docker compose --profile spark up -d spark
-docker compose exec spark spark-submit /opt/paytanja/batch/iceberg/creer_tables.py   # « 6 tables prêtes. »
+docker compose exec spark spark-submit /opt/paytanja/batch/iceberg/creer_tables.py   # « 7 tables prêtes. »
 docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_tables.py      # 6 tests, OK
 ```
 
@@ -93,6 +97,7 @@ docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_tables.py 
 | `silver.rejets` | Lignes refusées par Silver, avec `raison` | `jour` |
 | `gold.kpi_jour_ville` | Par jour et ville : nombre, montant total, alertes par règle | `jour` |
 | `gold.moyenne_carte` | Moyenne par carte (`contrats/gold_moyenne_carte.md`) | aucune (environ 500 lignes) |
+| `gold.evaluation` | Précision et rappel par règle et par période évaluée (T34) | aucune (4 lignes par période) |
 
 ## Ingestion Bronze des transactions (T14)
 
@@ -362,7 +367,7 @@ flowchart LR
 cd infra
 docker compose exec airflow airflow dags trigger paytanja_quotidien --conf '{"jour": "2026-12-19"}'   # les 3 tâches
 docker compose exec spark spark-submit /opt/paytanja/batch/jobs/silver_vers_gold.py --jour 2026-12-19  # Gold seul
-docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_silver_vers_gold.py              # 10 tests, OK
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_silver_vers_gold.py              # 11 tests, OK
 ```
 
 ### `gold.kpi_jour_ville` : les indicateurs du service des risques
@@ -380,7 +385,8 @@ Une ligne par carte, au format de [`contrats/gold_moyenne_carte.md`](../contrats
 | Choix | Pourquoi |
 | --- | --- |
 | Fenêtre des **30 jours** qui finissent à J | Suit les habitudes récentes de la carte, sans dépendre d'un seul jour |
-| Transactions signalées **« montant anormal » exclues** | Une fraude de 50 000 MAD gonflerait la moyenne, et la fraude suivante passerait sous le seuil |
+| **Médiane** des montants, pas la moyenne (depuis le 22 déc., voir plus bas) | Une fraude non signalée reste dans l'historique : elle gonfle une moyenne, pas une médiane |
+| Transactions signalées **« montant anormal » exclues** | Une fraude de 50 000 MAD gonflerait la référence, et la fraude suivante passerait sous le seuil |
 | Les **autres alertes gardées** (rafale, commerçant) | Ce sont des paiements au montant normal : les retirer fausserait la moyenne |
 | **`fraude_injectee` jamais lu** | C'est la réponse attendue, réservée à l'évaluation : s'en servir serait tricher |
 | **Table remplacée en entier, en un seul snapshot** (`overwrite(True)`) | La règle temps réel voit l'ancienne version complète ou la nouvelle, jamais un mélange ; une carte sans transaction depuis 30 jours disparaît |
@@ -400,7 +406,7 @@ DAG lancé pour les 16, 17 et 19 décembre : les 3 tâches réussissent.
 
 Les indicateurs comptent exactement les lignes de Silver. Les 16 et 17, aucune alerte : les règles temps réel n'ont tourné que le 19 au soir (alertes entre 23:25 et 23:38 UTC).
 
-`gold.moyenne_carte`, calculée au 19 décembre : **500 cartes**, moyennes de 105,68 à 583,60 MAD (334,20 en moyenne), de 214 à 250 transactions par carte. Les 39 transactions signalées « montant anormal » sont exclues.
+`gold.moyenne_carte`, calculée au 19 décembre (encore avec la moyenne) : **500 cartes**, moyennes de 105,68 à 583,60 MAD (334,20 en moyenne), de 214 à 250 transactions par carte. Les 39 transactions signalées « montant anormal » sont exclues.
 
 **Le premier vrai Gold remplace le faux.** Vérifié avec la vraie règle d'Achraf (`regle_montant.py`), lancée **sans `GOLD_CSV`** sur des topics de test (supprimés ensuite, pour ne pas polluer Bronze ni Cassandra). Pour une carte de moyenne 533,83 MAD, le seuil est de 5 338,34 :
 
@@ -412,6 +418,204 @@ Les indicateurs comptent exactement les lignes de Silver. Les 16 et 17, aucune a
 | carte absente de Gold | 99 999 | pas d'alerte | pas d'alerte |
 
 **Le contrôle qualité protège Gold.** Avec la démonstration de T27 (1er décembre) : `controle_qualite` en échec, `silver_vers_gold` en **`upstream_failed`** (non lancée). Les snapshots des deux tables Gold sont restés les mêmes, et aucune ligne du 1er décembre n'y est apparue.
+
+### Médiane au lieu de moyenne (22 déc. 2026)
+
+L'évaluation (T34) a montré la faiblesse de la moyenne : une fraude **non signalée** (règles arrêtées ce jour-là) reste dans l'historique de la carte et gonfle sa référence. Depuis le 22 décembre, `moyenne_montant` contient la **médiane** des montants retenus. Le nom de la colonne et la règle (`montant > 10 × moyenne_montant`) ne changent pas. Décision prise avec Achraf ; `contrats/gold_moyenne_carte.md` est mis à jour.
+
+- **Pourquoi la médiane.** Une fraude à 15 fois le montant habituel, sur 30 paiements, gonfle la moyenne d'environ 50 %, mais ne déplace la médiane que d'un rang. Pas besoin de `fraude_injectee`, ni de deviner quelles transactions sont des fraudes.
+- **Exclusion gardée.** Les transactions signalées « montant anormal » restent exclues : la médiane protège contre les fraudes manquées, l'exclusion contre les fraudes connues.
+- **Effet sur le seuil.** Les montants honnêtes suivent une loi asymétrique (beaucoup de petits, quelques gros) : la moyenne est au-dessus de la médiane, de 10 % en moyenne sur nos cartes. Avec la médiane, le seuil ×10 est donc un peu plus bas, et les fraudes s'en éloignent davantage.
+
+Vérification rapide sur les vraies données, en lecture seule : Gold calculé au 19 décembre avec l'ancien et le nouveau code, règle ×10 rejouée sur la période de T34 (22 déc., 15:35 → 16:20, 143 fraudes « montant ») :
+
+| Référence | VP | FP | FN | Plus petite fraude | Plus gros paiement honnête |
+| --- | --- | --- | --- | --- | --- |
+| Moyenne (avant) | 142 | 0 | 1 | ×9,95 | ×2,95 |
+| **Médiane (maintenant)** | **143** | **0** | **0** | **×11,81** | ×3,26 |
+
+La fraude manquée `T-009711df6054` (1 857,34 MAD) est détectée : la référence de sa carte passe de 186,65 MAD (moyenne) à 148,79 MAD (médiane), soit 12,48 fois au lieu de 9,95. L'écart entre le plus gros paiement honnête et la plus petite fraude reste large (×3,26 contre ×11,81) : aucune fausse alerte n'apparaît.
+
+Test ajouté : `test_fraude_non_signalee_mediane` (montants 100, 110, 120 et une fraude de 9 000 sans alerte : médiane 115, alors que la moyenne vaudrait 2 332,50).
+
+**Publié le 22 déc. 2026** : `silver_vers_gold.py --jour 2026-12-19` relancé. `gold.moyenne_carte` : 500 cartes, médianes de 96,20 à 543,80 MAD (303,07 en moyenne, contre 334,20 avec la moyenne), aucune valeur nulle ou négative, une seule `date_calcul`. La carte de la fraude manquée a bien 148,79 MAD. Avec la table publiée, la règle ×10 rejouée sur la période de T34 donne 143 VP, 0 FP, 0 FN. Le même passage a intégré les 126 alertes du 19 rattrapées pendant T34 : `kpi_jour_ville` du 19 compte maintenant 41 alertes montant (39 avant), 203 rafale (184), 1 191 commerçant (1 086). Snapshot précédent de `gold.moyenne_carte` (version moyenne) : `2927255765856291944`.
+
+## Évaluation : précision et rappel des règles (T34)
+
+Pour chaque règle, on compare la **réponse attendue** (`fraude_injectee`, gardé dans Silver) aux **alertes reçues** (`bronze.alertes`), transaction par transaction, en les reliant par `tx_id`. C'est le seul code du projet qui lit `fraude_injectee` pour un calcul.
+
+- **Précision** = vrais positifs ÷ alertes de la règle. *« Quand la règle sonne, a-t-elle raison ? »*
+- **Rappel** = vrais positifs ÷ fraudes injectées de ce type. *« La règle voit-elle les fraudes ? »*
+
+```mermaid
+flowchart LR
+    S[(silver.transactions<br/>fraude_injectee)] -->|transactions de la période| E[evaluation.py<br/>--debut --fin]
+    A[(bronze.alertes)] -->|jointure sur tx_id| E
+    E -->|VP, FP, FN, précision, rappel| G[(gold.evaluation)]
+    E -->|tableau| C[console]
+```
+
+```bash
+cd infra
+docker compose exec spark spark-submit /opt/paytanja/batch/evaluation/evaluation.py --debut 2026-12-22T15:35:00 --fin 2026-12-22T16:20:00
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_evaluation.py   # 11 tests, OK
+docker compose exec spark spark-sql -e "SELECT * FROM gold.evaluation ORDER BY debut, regle"
+```
+
+### Méthode
+
+| Cas, pour la règle R | Compté comme |
+| --- | --- |
+| Alerte R sur une transaction marquée R | vrai positif (VP) |
+| Alerte R sur une autre transaction (honnête ou autre fraude) | faux positif (FP) |
+| Transaction marquée R sans alerte R | faux négatif (FN) |
+
+- **Une période, pas un jour.** Les bornes (UTC, sur l'heure de la transaction) doivent tomber dans le temps où les règles tournaient. Sinon, les fraudes émises quand les règles étaient arrêtées comptent comme manquées et le rappel s'effondre (voir la comparaison plus bas). C'est pourquoi l'évaluation n'est pas une tâche du DAG nocturne : une journée mélange des heures avec et sans règles.
+- **Rafale : deux rappels.** Les 7 transactions d'une rafale injectée sont marquées `rafale`, mais la règle n'alerte qu'au-delà de 5 transactions dans la minute. Le rappel **par transaction** est donc bas par construction. Le rappel **par incident** compte une rafale comme détectée si au moins une de ses transactions a reçu une alerte `rafale`. Un incident regroupe les transactions `rafale` d'une même carte séparées de 30 s au plus (le générateur les émet toutes les 5 s) ; il appartient à la période s'il y commence.
+- **Précision stricte, et précision « large » en complément.** Au sens strict, une alerte « commerçant » tombée sur une transaction de rafale est fausse : ce n'est pas la fraude que la règle doit voir. La colonne `precision_large` compte juste toute alerte tombée sur une fraude, quel que soit son type.
+- **Division par zéro.** Sans alerte (ou sans fraude), la précision (ou le rappel) vaut `null`, affiché « — » : `voyage_impossible`, pas encore livrée (T40), a 0 alerte et 0 fraude.
+- **Contrôles avant calcul.** Le job refuse une période vide dans Silver, et signale si Bronze contient des transactions de la période qui ne sont pas encore dans Silver (DAG pas relancé).
+- **`gold.evaluation`.** Une ligne par règle et par période. Relancer la même période remplace ses 4 lignes, en un seul snapshot ; les autres périodes sont gardées. Le tableau de bord (T36) pourra la lire.
+
+### Le scénario de mesure (22 déc. 2026)
+
+Les alertes du 19 décembre ne suffisaient pas : les règles n'avaient tourné que 15 minutes, et la règle « montant » utilisait encore le faux Gold (le vrai date du 21). Une collecte dédiée a donc été faite, avec **le vrai Gold**.
+
+```mermaid
+sequenceDiagram
+    participant P as Producteur (25 tx/s)
+    participant R as Règles (montant + commerçant, rafale)
+    participant B as Ingestions Bronze
+    participant E as evaluation.py
+    Note over R: 15:33 démarrage, Gold lu : gold.moyenne_carte, 500 cartes, calculée le 19/12
+    P->>R: 15:33:38 → 16:21:42 : 73 002 transactions, 0 échec
+    R->>B: 4 680 alertes (topic alertes)
+    P->>B: transactions (topic transactions)
+    Note over B: Bronze = Kafka : 0 doublon, 0 manquante
+    B->>E: DAG du 22/12 : Silver 73 002 lignes, 0 rejet, contrôle qualité réussi
+    Note over E: période évaluée 15:35:00 → 16:20:00 (marges au début et à la fin)
+```
+
+1. Kafka et Spark démarrés, sans Airflow ni Cassandra (mémoire : environ 6,2 Go sur 7,2 avec les 4 jobs).
+2. Les deux ingestions Bronze, avec leurs checkpoints habituels.
+3. Les deux jobs de règles d'Achraf, sans modification, avec des **checkpoints neufs** (`CHECKPOINT_DIR`) : ils commencent à la fin du topic et ne rejouent pas la soirée du 19. Au démarrage, `regle_montant.py` affiche `Gold utilisé : table lakehouse.gold.moyenne_carte, 500 cartes, calculée le 2026-12-19`.
+4. Le producteur, pendant 48 minutes. Puis arrêt du producteur, 1 minute pour vider les topics, arrêt des jobs.
+5. `verifier_bronze.py` (transactions et alertes) : 0 doublon, 0 manquante.
+6. `bronze_vers_silver.py` et `controle_qualite.py` pour le 22 décembre, puis l'évaluation sur **15:35:00 → 16:20:00** : 1 min 22 s après le démarrage du producteur (les règles tournaient déjà), et 1 min 42 s avant son arrêt.
+
+Les checkpoints temporaires ont été supprimés ensuite.
+
+### Résultats du 22 déc. 2026 (période 15:35:00 → 16:20:00, 68 392 transactions)
+
+| Règle | Alertes | VP | FP | FN | Précision | Rappel | Précision large |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `montant_anormal` | 142 | 142 | 0 | 1 | **100,0 %** | **99,3 %** | 100,0 % |
+| `rafale` (par transaction) | 697 | 409 | 288 | 205 | **58,7 %** | 66,6 % | 59,1 % |
+| `rafale` (par incident) | — | — | — | — | — | **100,0 %** (89 sur 89) | — |
+| `commercant_risque` | 3 537 | 156 | 3 381 | 0 | **4,4 %** | **100,0 %** | 5,4 % |
+| `voyage_impossible` | 0 | 0 | 0 | 0 | — | — | — (pas encore livrée) |
+
+Relancée pour la même période, l'évaluation donne exactement les mêmes lignes dans `gold.evaluation`.
+
+### Ce que montrent les chiffres, sur des cas réels
+
+**Montant anormal : une fraude détectée.** `T-84f7a85f9c88`, 4 851,80 MAD, sur une carte dont la moyenne Gold est 401,37 MAD : 12,09 fois la moyenne, au-dessus du seuil de 10. Transaction à 15:35:55.514, alerte à 15:35:56.540, soit 1,0 s plus tard. Les montants honnêtes ne dépassent jamais 2,95 fois la moyenne Gold, d'où **0 faux positif**.
+
+**Montant anormal : la seule fraude manquée.** `T-009711df6054`, 1 857,34 MAD, carte `1ddba6f32da2d711`. La moyenne Gold de cette carte est 186,65 MAD : le montant vaut **9,95 fois** la moyenne, juste sous le seuil. Or la vraie moyenne de ses paiements honnêtes est 167,74 MAD : le seuil aurait été 1 677,40 et la fraude détectée (11,07 fois). Gold est trop haut parce qu'il contient deux fraudes de cette carte (2 799,35 MAD le 16, 1 923,01 MAD le 19) qui n'ont jamais été exclues : aucune règle ne tournait à ce moment-là, donc aucune alerte. C'est l'effet prévu en T28 : **une fraude non détectée gonfle la moyenne et masque la suivante.** (Ce diagnostic lit `fraude_injectee` : autorisé ici, pour l'évaluation, jamais dans Gold.)
+
+**Rafale : une rafale réelle, minute par minute.** Carte `3a4d595a1125faf7` (moyenne d'environ 3 paiements honnêtes par minute, comme toutes les cartes à 25 tx/s) :
+
+| Heure | `tx_id` | Étiquette | Alerte `rafale` |
+| --- | --- | --- | --- |
+| 15:50:04.559 | T-a6fc7fb66b7d | aucune | |
+| 15:50:29.334 | T-f984a1c0fd53 | aucune | |
+| 15:50:34.324 | T-cafe68a32dbd | **rafale** (1re) | |
+| 15:50:39.324 | T-5c16acb59a07 | **rafale** | |
+| 15:50:44.324 | T-5aff2ccf5b50 | **rafale** | |
+| 15:50:49.324 | T-862df4db9cbc | **rafale** (4e) | **oui** : 6 transactions dans la minute |
+| 15:50:50.562 | T-15b453f7a62f | aucune | oui (faux positif) |
+| 15:50:54.324 | T-418a7a3a01ee | **rafale** | oui |
+| 15:50:59.324 | T-6ee2e4b382f6 | **rafale** | oui |
+| 15:51:04.324 | T-9835a46aa3fe | **rafale** (7e) | oui |
+| 15:51:10.843 | T-1c8ad2dd3173 | aucune | oui (faux positif) |
+| 15:51:40.060 | T-ec23f7375994 | aucune | oui (faux positif) |
+
+- L'incident est détecté **15 s** après son début, dès la 4ᵉ transaction et non la 6ᵉ : la carte avait déjà 2 paiements honnêtes dans la minute.
+- L'alerte porte sur la **dernière transaction de la fenêtre** (contrat `alerte.md`). Tant que la minute glissante contient plus de 5 transactions, chaque nouveau paiement de la carte reçoit une alerte, y compris les paiements honnêtes qui suivent la rafale. Sur les 288 faux positifs, **285 sont des paiements honnêtes et 284 suivent une rafale de la même carte dans les 60 s**. La règle a bien vu l'incident ; c'est la transaction désignée qui n'est pas celle marquée.
+- D'où la différence entre les deux rappels : **66,6 %** des transactions de rafale ont une alerte (les 2 ou 3 premières de chaque série n'en ont jamais), mais **100 %** des 89 rafales sont détectées.
+
+**Commerçant à risque : précision de 4,4 %.** La règle sonne sur **tout** paiement chez les 5 commerçants surveillés (sur 100). Les clients honnêtes y paient aussi : environ 5 % des 68 392 transactions, soit 3 381 fausses alertes, contre 156 fraudes injectées. Le rappel est de 100 % parce que la fraude injectée est définie par le lieu seul (montant honnête chez un commerçant surveillé).
+
+### Pourquoi une période et pas un jour : le 19 décembre
+
+Les mêmes calculs sur les alertes du 19 décembre (règles actives de 23:25 à 23:39, avec l'ancien Gold) :
+
+| Période | `montant_anormal` (rappel) | `rafale` par incident | `commercant_risque` (rappel) |
+| --- | --- | --- | --- |
+| Toute la journée (00:00 → 23:59:59) | 64,1 % (23 FN) | 64,3 % (27 sur 42) | 49,3 % |
+| Pendant les règles (23:26 → 23:37) | 100,0 % (0 FN) | 100,0 % (18 sur 18) | 100,0 % |
+
+Le 19, le producteur a tourné avant le lancement des règles et après leur arrêt (jusqu'à 23:48) : sur la journée entière, les fraudes de ces minutes comptent comme manquées. Le rappel mesure alors les heures de fonctionnement des règles, pas leur qualité. Les trois périodes sont gardées dans `gold.evaluation`.
+
+### Limites
+
+- **Fraudes générées.** Les fraudes viennent d'un générateur, donc sont plus faciles à séparer qu'en vrai : un montant frauduleux vaut au moins 12 fois la moyenne de base, un montant honnête au plus 3 fois. La précision de 100 % de « montant anormal » ne vaut que pour ces données.
+- **Échantillon.** 45 minutes : 143 fraudes « montant », 89 rafales, 156 fraudes « commerçant ». Une seule fraude manquée suffit à faire varier le rappel de 0,7 point.
+- **Regroupement des rafales.** Il repose sur un écart de 30 s entre transactions `rafale` d'une même carte. Deux rafales injectées sur la même carte à moins de 30 s d'intervalle compteraient pour une : c'est très improbable (une rafale toutes les 30 s environ, sur 500 cartes).
+- **Les bords de la période.** Une alerte de rafale peut tomber sur une transaction de la période pour un incident commencé avant ; l'incident n'est pas compté, mais l'alerte l'est. Les marges de début et de fin limitent ce cas.
+- **Pas de voyage impossible.** La ligne est vide tant que la règle (T40) et l'injection de ce type de fraude ne sont pas livrées. Il suffira de relancer l'évaluation sur une nouvelle collecte.
+
+L'analyse critique de ces résultats suit (T35).
+
+## Analyse critique de l'évaluation (T35)
+
+### Effet des seuils
+
+Que donneraient les règles avec un autre seuil, sur la même période et les mêmes données ? `effet_seuils.py` recalcule leur condition sur Silver, sans relancer les règles et sans rien écrire.
+
+```bash
+cd infra
+docker compose exec spark spark-submit /opt/paytanja/batch/evaluation/effet_seuils.py --debut 2026-12-22T15:35:00 --fin 2026-12-22T16:20:00
+docker compose exec spark spark-submit /opt/paytanja/batch/tests/test_effet_seuils.py   # 2 tests, OK
+```
+
+Résultats du 22 déc. 2026 (période de T34, Gold du 19 déc.). **Montant anormal** (`montant > seuil × référence de la carte`), avec la référence d'origine (moyenne) et la référence actuelle (médiane, republiée le 22 déc.) :
+
+| Seuil | Moyenne : VP / FP / FN | Moyenne : précision, rappel | Médiane : VP / FP / FN | Médiane : précision, rappel |
+| --- | --- | --- | --- | --- |
+| ×3 | 143 / 0 / 0 | 100 %, 100 % | 143 / **111** / 0 | 56,3 %, 100 % |
+| ×5 | 143 / 0 / 0 | 100 %, 100 % | 143 / 0 / 0 | 100 %, 100 % |
+| ×8 | 143 / 0 / 0 | 100 %, 100 % | 143 / 0 / 0 | 100 %, 100 % |
+| **×10 (règle actuelle)** | 142 / 0 / **1** | 100 %, 99,3 % | **143 / 0 / 0** | **100 %, 100 %** |
+| ×12 | 123 / 0 / 20 | 100 %, 86,0 % | 141 / 0 / 2 | 100 %, 98,6 % |
+| ×15 | 67 / 0 / 76 | 100 %, 46,9 % | 92 / 0 / 51 | 100 %, 64,3 % |
+
+**Rafale** (plus de `seuil` transactions de la carte dans la minute). « FP carte calme » : alerte sur une carte qui n'a eu aucune transaction de rafale injectée dans la minute, donc une vraie fausse alerte :
+
+| Seuil | Alertes | VP | FP | FP carte calme | Précision | Rappel (transaction) | Rappel (incident) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3 | 40 242 | 594 | 39 648 | 39 259 | 1,5 % | 96,7 % | 100 % (89/89) |
+| 4 | 1 494 | 524 | 970 | 595 | 35,1 % | 85,3 % | 100 % |
+| **5 (règle actuelle)** | 779 | 443 | 336 | 3 | 56,9 % | 72,1 % | 100 % |
+| 6 | 644 | 357 | 287 | 0 | 55,4 % | 58,1 % | 100 % |
+| 7 | 515 | 274 | 241 | 0 | 53,2 % | 44,6 % | 100 % |
+
+Avec la médiane, la référence est environ 10 % plus basse : toute la colonne se décale. Le seuil ×10 reste au milieu du vide entre paiements honnêtes (×3,26 au plus) et fraudes (×11,81 au moins).
+
+Validation : au seuil ×10 avec la moyenne (Gold utilisé pendant la collecte), la simulation retrouve exactement le résultat réel (142 VP, 0 FP, 1 FN). Pour la rafale, c'est une approximation : la vraie règle compte dans des fenêtres d'une minute qui avancent de 10 s, la simulation dans la minute qui finit à chaque transaction. Au seuil 5, elle donne 779 alertes contre 697 en réel, même ordre de grandeur.
+
+### Analyse critique
+
+1. **Le meilleur compromis est « montant anormal »** (précision 100 %, rappel 99,3 %) : les fraudes générées valent 12 à 20 fois la moyenne de base de la carte, les achats honnêtes au plus 3 fois (2,95 au maximum mesuré), et le seuil ×10 tombe dans ce vide.
+2. **Sa seule erreur vient de Gold, pas du seuil** : deux fraudes jamais signalées (les règles ne tournaient pas) ont gonflé la moyenne de la carte de 11 %, et la fraude suivante (×9,95) est passée. Une fraude manquée rend la règle moins sensible pour la suivante. **Corrigé** : Gold utilise maintenant la médiane (voir « Médiane au lieu de moyenne »).
+3. **Seuil ×10** : avec la médiane, ×3 donne déjà 111 fausses alertes, et en réalité un achat exceptionnel légitime (un téléviseur à 8 fois le montant habituel) ou une carte à très faible montant habituel en donnerait d'autres, que le générateur ne crée jamais. À ×15, le rappel tombe à 64 %. ×10 garde une marge des deux côtés.
+4. **Rafale : 100 % des 89 rafales détectées, mais 58,7 % de précision par transaction.** L'alerte porte sur la dernière transaction de la fenêtre, donc aussi sur les paiements honnêtes qui suivent la rafale (285 des 288 faux positifs). La règle voit bien l'incident, mais désigne parfois la mauvaise transaction : une alerte par carte et par incident corrigerait ce point (à voir avec Achraf).
+5. **Le seuil de 5 est juste au-dessus du trafic honnête** (3 paiements par minute et par carte en moyenne, 4 au plus avec 15 s minimum entre deux). À 4, il y a 595 fausses alertes sur des cartes calmes ; à 3, 39 259 ; à 5, 3 seulement. À 6 ou 7, la détection reste à 100 % sans fausse alerte, mais elle arrive plus tard dans la rafale.
+6. **Faux négatifs non mesurés** : le générateur fait toujours des rafales de 7 transactions. Une rafale de 4 ou 5, juste sous le seuil, passerait inaperçue : le rappel de 100 % est optimiste.
+7. **Commerçant à risque : rappel 100 %, précision 4,4 %**, soit 22 fausses alertes pour une vraie. La règle ne regarde que le lieu, et 95 % des paiements chez ces commerçants sont honnêtes. Elle est plus utile comme signal de contexte, combiné à une autre règle, que comme alerte seule.
+8. **Cartes sans historique** : une carte absente de Gold ne déclenche jamais « montant anormal ». Ce faux négatif n'apparaît pas ici, car les 500 cartes sont dans Gold ; en production, une carte nouvelle serait sans protection les premiers jours.
+9. **Limites de la mesure** : fraudes générées, donc plus faciles à séparer qu'en vrai ; 45 minutes seulement (143, 89 et 156 fraudes : une erreur fait varier le rappel de 0,7 point) ; un seul Gold ; pas encore de « voyage impossible ».
+10. **La méthode compte autant que les règles** : sur toute la journée du 19, le rappel de « montant anormal » tombait à 64 %, parce que les règles ne tournaient qu'une partie du temps. Une évaluation honnête ne porte que sur la période où les règles fonctionnaient, et mesure la rafale par incident.
 
 ## Choix justifiés (tables et Bronze)
 

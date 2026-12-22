@@ -25,7 +25,7 @@ MOYENNE = [("carte_id", "string"), ("moyenne_montant", "double"), ("nb_transacti
            ("date_calcul", "date")]
 PARTITIONS = {"bronze.transactions": "days(ingested_at)", "bronze.alertes": "days(ingested_at)",
               "silver.transactions": "jour", "silver.rejets": "jour",
-              "gold.kpi_jour_ville": "jour", "gold.moyenne_carte": None}
+              "gold.kpi_jour_ville": "jour", "gold.moyenne_carte": None, "gold.evaluation": None}
 
 
 class TestTables(unittest.TestCase):
@@ -46,7 +46,7 @@ class TestTables(unittest.TestCase):
     def colonnes(self, nom):
         return self.spark.table(f"lakehouse.{nom}").dtypes
 
-    def test_six_tables_vides(self):
+    def test_tables_vides(self):
         trouvees = {f"{e}.{t.tableName}" for e in ("bronze", "silver", "gold")
                     for t in self.spark.sql(f"SHOW TABLES IN lakehouse.{e}").collect()}
         self.assertEqual(trouvees, set(TABLES))

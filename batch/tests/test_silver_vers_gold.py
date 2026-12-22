@@ -107,6 +107,13 @@ class TestSilverVersGold(unittest.TestCase):
         executer(self.spark, J)
         self.assertEqual(self.moyennes()[A].moyenne_montant, 200.0)
 
+    def test_fraude_non_signalee_mediane(self):
+        """Une fraude sans alerte (règles arrêtées) reste dans l'historique : la médiane l'ignore.
+        Avec une moyenne, la référence passerait de 110 à 2 332,50 et la fraude suivante passerait."""
+        self.ecrire(SILVER, [tx(A, 100.0), tx(A, 110.0), tx(A, 120.0), tx(A, 9000.0)])
+        executer(self.spark, J)
+        self.assertEqual((self.moyennes()[A].moyenne_montant, self.moyennes()[A].nb_transactions), (115.0, 4))
+
     def test_fenetre_30_jours(self):
         self.ecrire(SILVER, [tx(A, 100.0, jour=J - timedelta(days=29)), tx(A, 9999.0, jour=J - timedelta(days=30)),
                              tx(A, 7777.0, jour=J + timedelta(days=1)), tx(B, 40.0, jour=J - timedelta(days=30))])
