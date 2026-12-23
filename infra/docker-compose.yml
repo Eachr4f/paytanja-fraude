@@ -3,6 +3,7 @@
 #   Cassandra seule            : docker compose up -d cassandra-1
 #   + Spark (Iceberg, Kafka)   : docker compose --profile kafka --profile spark up -d
 #   Airflow (batch de nuit)    : docker compose --profile airflow up -d
+#   Tableau de bord (T36)      : docker compose --profile dashboard up -d dashboard
 # Machine de 8 Go : ne pas faire tourner Airflow en même temps que les traitements en continu
 # lourds (voir infra/README.md).
 name: paytanja
@@ -166,6 +167,26 @@ services:
       PAYTANJA_SECRET: ${PAYTANJA_SECRET:-}            # vérifié par le producteur au démarrage
       KAFKA_BOOTSTRAP: broker1:9092,broker2:9092,broker3:9092
       TX_PAR_SECONDE: ${TX_PAR_SECONDE:-25}
+
+  # Tableau de bord Streamlit des alertes (T36) : http://localhost:8501. Lecture seule : topics
+  # `alertes` et `transactions`, Cassandra (recherche d'une carte), tables Gold (entrepôt monté en ro).
+  # Fausses alertes de secours : TOPIC_ALERTES=alertes_demo (voir dashboard/README.md).
+  dashboard:
+    build: ../dashboard
+    image: paytanja/dashboard:1.0
+    container_name: dashboard
+    hostname: dashboard
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    networks: [paytanja]
+    ports: ["127.0.0.1:8501:8501"]
+    environment:
+      KAFKA_BOOTSTRAP: broker1:9092,broker2:9092,broker3:9092
+      TOPIC_ALERTES: ${TOPIC_ALERTES:-alertes}
+      CASSANDRA_HOST: cassandra-1
+    volumes:
+      - ../dashboard:/app:ro                         # code : une modification est visible sans reconstruire
+      - lakehouse-data:/opt/paytanja-data:ro         # entrepôt Iceberg, en lecture seule
 
 networks:
   paytanja:

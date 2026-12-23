@@ -17,7 +17,7 @@ Mis à jour par chaque membre dans la même pull request que son travail.
 | Date de rendu | 10 janvier 2027 |
 | Tâches terminées | 24 sur 43 |
 | Tâches bloquées | 0 |
-| Dernière mise à jour | 22 décembre 2026 |
+| Dernière mise à jour | 23 décembre 2026 |
 
 Légende des statuts : **Not Started**, **In Progress**, **Completed**, **Blocked**. Priorités : **High**, **Medium**, **Low**.
 
@@ -82,7 +82,7 @@ Les dépendances renvoient aux identifiants de la colonne « ID ». Les tâches 
 | T33 | Mesure de la latence des alertes | Member 1 (Achraf) | Not Started | High | T23 |
 | T34 | Évaluation : précision et rappel de chaque règle | Member 2 (Soulaiman) | Completed | High | T25, T28 |
 | T35 | Analyse critique de l'évaluation (10 lignes) | Member 2 (Soulaiman) | Completed | Medium | T34 |
-| T36 | Tableau de bord temps réel des alertes *(bonus)* | Member 2 (Soulaiman) | Not Started | Medium | T23 |
+| T36 | Tableau de bord temps réel des alertes *(bonus)* | Member 2 (Soulaiman) | In Progress | Medium | T23 |
 
 ### Phase 4 : intégration et documentation
 
@@ -154,3 +154,4 @@ La partie de Soulaiman compte moins de points de grille que celle d'Achraf, mais
 | 22 déc. 2026 | T34 : évaluation sur une période où les règles tournaient (pas une journée), précision stricte (règle = type de fraude) et précision « large » en complément, rappel de la rafale par transaction et par incident (écart de 30 s), résultats dans `gold.evaluation`, hors DAG nocturne | Soulaiman |
 | 22 déc. 2026 | T35 : effet des seuils mesuré en recalculant la condition des règles sur Silver (`effet_seuils.py`, lecture seule) ; seuils actuels (×10, 5 transactions) jugés justes ; propositions à Achraf : une alerte rafale par carte et par incident, règle commerçant en signal de contexte plutôt qu'en alerte seule | Soulaiman, propositions à discuter avec Achraf |
 | 22 déc. 2026 | `gold.moyenne_carte` : `moyenne_montant` contient la médiane des montants retenus (nom de colonne et règle ×10 inchangés), contre les fraudes non signalées qui gonflaient la moyenne (constat T34) ; contrat mis à jour | Soulaiman et Achraf |
+| 23 déc. 2026 | T36 : tableau de bord Streamlit dans `dashboard/`, service `dashboard` (profil `dashboard`, port `127.0.0.1:8501`) ajouté à `infra/docker-compose.yml` ; lecture des topics `alertes` et `transactions` sans offset enregistré (n'affecte ni Bronze ni les règles), dédoublonnage sur `(tx_id, regle)`, latence = heure de l'alerte − heure de la transaction ; Iceberg lu par `pyiceberg` sans Spark ; fausses alertes de secours dans un topic séparé `alertes_demo`, jamais dans `alertes` ; thème sombre | Soulaiman, service Compose à relire par Achraf |

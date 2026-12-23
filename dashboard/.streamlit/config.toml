@@ -1,0 +1,18 @@
+# Thème du tableau de bord (T36) : tokens sombres du skill dashboard-design. Thème figé.
+[theme]
+base = "dark"
+primaryColor = "#7b96ff"
+backgroundColor = "#0b0b0d"
+secondaryBackgroundColor = "#1c1c20"
+textColor = "#f3f3f5"
+font = "sans serif"
+
+[server]
+headless = true
+runOnSave = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
