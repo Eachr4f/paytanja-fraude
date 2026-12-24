@@ -1,0 +1,7 @@
+# Tableau de bord (T36). Versions minimales : st.fragment(run_every) et st.segmented_control.
+streamlit>=1.45,<2
+altair>=5.4,<6
+pandas>=2.2,<3
+confluent-kafka>=2.6,<3
+cassandra-driver>=3.29,<4
+pyiceberg[pyarrow]>=0.9,<1

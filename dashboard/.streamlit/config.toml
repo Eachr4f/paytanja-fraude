@@ -1,0 +1,24 @@
+# Thème du tableau de bord (T36) : base neutre gris et blanc cassé, un seul accent bleu.
+# Texte agrandi (baseFontSize) pour le vidéoprojecteur.
+[theme]
+base = "light"
+primaryColor = "#3e63dd"
+backgroundColor = "#f5f6f8"
+secondaryBackgroundColor = "#eef0f4"
+textColor = "#151a24"
+borderColor = "#e3e6eb"
+dataframeBorderColor = "#e3e6eb"
+dataframeHeaderBackgroundColor = "#f3f4f7"
+baseFontSize = 17
+baseRadius = "0.6rem"
+font = "sans serif"
+
+[server]
+headless = true
+runOnSave = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
