@@ -9,8 +9,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from magasin import (REGLES, Magasin, derniere_minute, dernieres, latence_mediane,  # noqa: E402
-                     par_intervalle, par_regle)
+from magasin import (REGLES, Magasin, derniere_minute, dernieres, fenetre_active,  # noqa: E402
+                     latence_mediane, par_intervalle, par_regle, regles_actives)
 
 T0 = datetime(2026, 12, 22, 15, 35, 0, tzinfo=timezone.utc)
 
@@ -39,6 +39,7 @@ class TestMagasin(unittest.TestCase):
         df = self.m.alertes()
         self.assertEqual(len(df), 1)
         self.assertEqual(df.iloc[0]["timestamp_alerte"], T0)          # la première reçue est gardée
+        self.assertEqual(self.m.doublons, 1)                            # et le doublon est compté à part
 
     def test_un_paiement_plusieurs_regles(self):
         self.m.ajouter_alerte(alerte("T-1", "montant_anormal", T0))
@@ -120,6 +121,41 @@ class TestMagasin(unittest.TestCase):
         self.assertEqual(self.m.debit_tx_s(), 5.0)          # 50 en 10 s
         self.maintenant += timedelta(seconds=11)
         self.assertEqual(self.m.debit_tx_s(), 0.0)
+
+
+    def test_transactions_par_minute(self):
+        self.m.ajouter_transaction(transaction("T-1", T0 + timedelta(seconds=5)))
+        self.m.ajouter_transaction(transaction("T-2", T0 + timedelta(seconds=50)))
+        self.m.ajouter_transaction(transaction("T-3", T0 + timedelta(minutes=3)))
+        self.assertEqual(self.m.transactions_entre(T0 - timedelta(minutes=1), T0), 2)   # minute 15:35
+        self.assertEqual(self.m.transactions_entre(T0 - timedelta(minutes=1), T0 + timedelta(minutes=5)), 3)
+        self.assertEqual(self.m.transactions_entre(T0, T0 + timedelta(minutes=5)), 1)
+
+    def test_fenetre_en_direct(self):
+        self.m.ajouter_alerte(alerte("T-1", "rafale", self.maintenant - timedelta(minutes=2)))
+        debut, fin, direct = fenetre_active(self.m.alertes(), self.maintenant)
+        self.assertTrue(direct)
+        self.assertEqual((debut, fin), (self.maintenant - timedelta(minutes=15), self.maintenant))
+
+    def test_fenetre_derniere_activite(self):
+        # Dernière alerte il y a 30 min : on montre les 15 minutes qui finissent à cette alerte.
+        self.m.ajouter_alerte(alerte("T-1", "rafale", T0 + timedelta(seconds=20)))
+        debut, fin, direct = fenetre_active(self.m.alertes(), self.maintenant)
+        self.assertFalse(direct)
+        self.assertEqual(fin, T0 + timedelta(minutes=1))
+        self.assertEqual(debut, T0 - timedelta(minutes=14))
+
+    def test_fenetre_flux_actif_sans_alerte_recente(self):
+        # Le flux vient de reprendre, aucune alerte encore : on montre le présent, pas l'ancienne activité.
+        self.m.ajouter_alerte(alerte("T-1", "rafale", T0 + timedelta(seconds=20)))
+        debut, fin, direct = fenetre_active(self.m.alertes(), self.maintenant, flux_actif=True)
+        self.assertTrue(direct)
+        self.assertEqual(fin, self.maintenant)
+
+    def test_regles_actives(self):
+        self.m.ajouter_alerte(alerte("T-1", "rafale", T0))
+        self.m.ajouter_alerte(alerte("T-2", "montant_anormal", T0))
+        self.assertEqual(regles_actives(self.m.alertes()), ["montant_anormal", "rafale"])
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ Formats : contrats/alerte.md et contrats/transaction.md.
   (une alerte arrive quelques secondes après sa transaction).
 """
 import threading
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
@@ -42,9 +42,11 @@ class Magasin:
         self._tampon = OrderedDict()        # tx_id -> transaction récente, pas encore alertée
         self._en_attente = set()            # tx_id alertés dont la transaction n'est pas encore lue
         self._arrivees_tx = deque()         # heures de réception, pour le débit
+        self._tx_par_minute = Counter()     # minute de la transaction (heure d'événement) -> nombre
         self.derniere_alerte_recue = None
         self.derniere_tx_recue = None
         self.illisibles = 0                 # messages sans clé ou au JSON invalide
+        self.doublons = 0                   # alertes reçues une deuxième fois, non comptées
 
     # --- remplissage (fils Kafka) ---------------------------------------------------------
     def ajouter_alerte(self, message: dict) -> bool:
@@ -56,6 +58,7 @@ class Magasin:
         with self._verrou:
             self.derniere_alerte_recue = self._horloge()
             if (tx_id, regle) in self._alertes:
+                self.doublons += 1
                 return False
             self._alertes[(tx_id, regle)] = {
                 "tx_id": tx_id, "regle": regle, "score": message.get("score"),
@@ -78,6 +81,8 @@ class Magasin:
             maintenant = self._horloge()
             self.derniere_tx_recue = maintenant
             self._arrivees_tx.append(maintenant)
+            if tx["timestamp_tx"] is not None:
+                self._tx_par_minute[tx["timestamp_tx"].replace(second=0, microsecond=0)] += 1
             if tx_id in self._en_attente:
                 self._en_attente.discard(tx_id)
                 self._tx_alertees[tx_id] = tx
@@ -98,6 +103,11 @@ class Magasin:
         df["montant"] = pd.to_numeric(df["montant"])
         df["latence_s"] = (df["timestamp_alerte"] - df["timestamp_tx"]).dt.total_seconds()
         return df
+
+    def transactions_entre(self, debut, fin) -> int:
+        """Transactions dont l'heure (minute) est dans ]debut, fin], d'après le topic `transactions`."""
+        with self._verrou:
+            return sum(n for minute, n in self._tx_par_minute.items() if debut < minute <= fin)
 
     def debit_tx_s(self) -> float:
         """Transactions reçues par seconde, sur les FENETRE_DEBIT_S dernières secondes."""
@@ -148,6 +158,23 @@ def par_intervalle(df: pd.DataFrame, debut, fin, pas: str) -> pd.DataFrame:
     comptes = (choisis.assign(debut=choisis["timestamp_alerte"].dt.floor(pas))
                .groupby(["debut", "regle"]).size())
     return comptes.reindex(grille, fill_value=0).rename("alertes").reset_index()
+
+
+def fenetre_active(df: pd.DataFrame, maintenant, duree=timedelta(minutes=15), flux_actif=False):
+    """Période affichée : les `duree` dernières minutes si le flux tourne ou s'il y a eu une alerte
+    récente ; sinon les `duree` minutes qui finissent à la dernière alerte (flux arrêté : l'écran
+    n'ouvre pas sur des zéros). Retourne (debut, fin, en_direct)."""
+    recentes = df["timestamp_alerte"] > maintenant - duree
+    if flux_actif or df.empty or recentes.any():
+        return maintenant - duree, maintenant, True
+    fin = pd.Timestamp(df["timestamp_alerte"].max()).ceil("min").to_pydatetime()
+    return fin - duree, fin, False
+
+
+def regles_actives(df: pd.DataFrame) -> list:
+    """Règles qui ont émis au moins une alerte, dans l'ordre du contrat."""
+    presentes = set(df["regle"])
+    return [r for r in REGLES if r in presentes]
 
 
 def dernieres(df: pd.DataFrame, n=20) -> pd.DataFrame:
